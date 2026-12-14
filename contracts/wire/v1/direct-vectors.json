@@ -1,0 +1,145 @@
+{
+  "context": {
+    "link": "RFCOMM",
+    "minor": 2,
+    "authenticated": true,
+    "capabilities": [
+      "WIFI_DIRECT_BOOTSTRAP"
+    ],
+    "bindingId": "fixture-binding",
+    "androidEpoch": "00000000-0000-4000-8000-000000000001",
+    "windowsEpoch": "00000000-0000-4000-8000-000000000002",
+    "goPrefix": "192.168.49.0/24",
+    "goAddresses": [
+      "192.168.49.1"
+    ]
+  },
+  "frames": {
+    "request": {
+      "v": 1,
+      "bindingId": "fixture-binding",
+      "requestId": "00000000-0000-4000-8000-000000000003",
+      "type": "DIRECT_REQUEST",
+      "senderEpoch": "00000000-0000-4000-8000-000000000001",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000002",
+      "reason": "PAUSED_BATCH"
+    },
+    "offer": {
+      "v": 1,
+      "bindingId": "fixture-binding",
+      "requestId": "00000000-0000-4000-8000-000000000003",
+      "type": "DIRECT_OFFER",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "ssid": "DIRECT-PB-0123456789ab",
+      "passphrase": "0123456789abcdefghijklmnopqrstuv",
+      "candidates": [
+        {
+          "ip": "192.168.49.1",
+          "port": 49321
+        }
+      ],
+      "ttlSeconds": 120
+    },
+    "end": {
+      "v": 1,
+      "bindingId": "fixture-binding",
+      "requestId": "00000000-0000-4000-8000-000000000003",
+      "type": "DIRECT_END",
+      "senderEpoch": "00000000-0000-4000-8000-000000000001",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000002",
+      "code": "JOIN_DECLINED"
+    }
+  },
+  "reject": [
+    {
+      "frame": "offer",
+      "context": {
+        "authenticated": false
+      }
+    },
+    {
+      "frame": "offer",
+      "context": {
+        "link": "LAN"
+      }
+    },
+    {
+      "frame": "request",
+      "context": {
+        "minor": 1
+      }
+    },
+    {
+      "frame": "request",
+      "context": {
+        "capabilities": []
+      }
+    },
+    {
+      "frame": "offer",
+      "replace": {
+        "bindingId": "old"
+      }
+    },
+    {
+      "frame": "offer",
+      "replace": {
+        "senderEpoch": "00000000-0000-4000-8000-000000000001",
+        "receiverEpoch": "00000000-0000-4000-8000-000000000002"
+      }
+    },
+    {
+      "frame": "offer",
+      "replace": {
+        "requestId": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    {
+      "frame": "offer",
+      "replace": {
+        "ttlSeconds": 0
+      }
+    },
+    {
+      "frame": "offer",
+      "replace": {
+        "passphrase": "short"
+      }
+    },
+    {
+      "frame": "offer",
+      "replace": {
+        "candidates": [
+          {
+            "ip": "8.8.8.8",
+            "port": 443
+          }
+        ]
+      }
+    },
+    {
+      "frame": "offer",
+      "replace": {
+        "candidates": [
+          {
+            "ip": "192.168.49.1",
+            "port": 65536
+          }
+        ]
+      }
+    },
+    {
+      "frame": "end",
+      "replace": {
+        "ssid": "fixture"
+      }
+    },
+    {
+      "frame": "end",
+      "replace": {
+        "code": "UNKNOWN"
+      }
+    }
+  ]
+}

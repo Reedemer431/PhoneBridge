@@ -1,0 +1,225 @@
+{
+  "offer": {
+    "prefixAndKindHex": "0000018b01",
+    "payload": {
+      "v": 1,
+      "type": "OFFER",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000001",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000002",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "itemIndex": 0,
+      "itemCount": 1,
+      "displayName": "sample.txt",
+      "mimeType": "text/plain",
+      "totalBytes": 3,
+      "batchTotalBytes": 3,
+      "seekable": true,
+      "kind": "FILE"
+    }
+  },
+  "accept": {
+    "prefixAndKindHex": "0000010701",
+    "payload": {
+      "v": 1,
+      "type": "ACCEPT",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "offset": 0
+    }
+  },
+  "grant": {
+    "prefixAndKindHex": "0000016801",
+    "payload": {
+      "v": 1,
+      "type": "DATA_GRANT",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "port": 41000,
+      "token": "abababababababababababababababababababababababababababababababab",
+      "ttlSeconds": 30
+    }
+  },
+  "open": {
+    "prefixAndKindHex": "0000014a01",
+    "payload": {
+      "v": 1,
+      "type": "DATA_OPEN",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000001",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000002",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "token": "abababababababababababababababababababababababababababababababab"
+    }
+  },
+  "ok": {
+    "prefixAndKindHex": "0000010201",
+    "payload": {
+      "v": 1,
+      "type": "DATA_OPEN_OK",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004"
+    }
+  },
+  "progress": {
+    "prefixAndKindHex": "0000010901",
+    "payload": {
+      "v": 1,
+      "type": "PROGRESS",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "offset": 3
+    }
+  },
+  "finish": {
+    "prefixAndKindHex": "0000015601",
+    "payload": {
+      "v": 1,
+      "type": "FINISH",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000001",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000002",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "sizeBytes": 3,
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+  },
+  "committed": {
+    "prefixAndKindHex": "0000015901",
+    "payload": {
+      "v": 1,
+      "type": "COMMITTED",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "sizeBytes": 3,
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+  },
+  "query": {
+    "prefixAndKindHex": "0000010401",
+    "payload": {
+      "v": 1,
+      "type": "TRANSFER_QUERY",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000001",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000002",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004"
+    }
+  },
+  "pending": {
+    "prefixAndKindHex": "0000011801",
+    "payload": {
+      "v": 1,
+      "type": "TRANSFER_STATUS",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "status": "PENDING"
+    }
+  },
+  "resume": {
+    "prefixAndKindHex": "0000015901",
+    "payload": {
+      "v": 1,
+      "type": "ACCEPT",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "offset": 2,
+      "prefixSha256": "fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603"
+    }
+  },
+  "reject": {
+    "prefixAndKindHex": "0000012801",
+    "payload": {
+      "v": 1,
+      "type": "REJECT",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "body": {
+        "code": "NO_SPACE",
+        "retryable": true
+      }
+    }
+  },
+  "cancel": {
+    "prefixAndKindHex": "0000012901",
+    "payload": {
+      "v": 1,
+      "type": "CANCEL",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000001",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000002",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "transferId": "00000000-0000-4000-8000-000000000004",
+      "body": {
+        "code": "CANCELED",
+        "retryable": false
+      }
+    }
+  },
+  "clipboard5": {
+    "prefixAndKindHex": "0000018401",
+    "payload": {
+      "v": 1,
+      "type": "OFFER",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "batchId": "00000000-0000-4000-8000-000000000005",
+      "transferId": "00000000-0000-4000-8000-000000000006",
+      "itemIndex": 0,
+      "itemCount": 1,
+      "mimeType": "text/plain;charset=utf-8",
+      "totalBytes": 6,
+      "batchTotalBytes": 6,
+      "seekable": false,
+      "kind": "CLIPBOARD"
+    }
+  },
+  "clipboard7": {
+    "prefixAndKindHex": "0000017701",
+    "payload": {
+      "v": 1,
+      "type": "OFFER",
+      "bindingId": "b-47",
+      "senderEpoch": "00000000-0000-4000-8000-000000000002",
+      "receiverEpoch": "00000000-0000-4000-8000-000000000001",
+      "batchId": "00000000-0000-4000-8000-000000000007",
+      "transferId": "00000000-0000-4000-8000-000000000008",
+      "itemIndex": 0,
+      "itemCount": 1,
+      "mimeType": "image/png",
+      "totalBytes": 91,
+      "batchTotalBytes": 91,
+      "seekable": false,
+      "kind": "CLIPBOARD"
+    }
+  }
+}

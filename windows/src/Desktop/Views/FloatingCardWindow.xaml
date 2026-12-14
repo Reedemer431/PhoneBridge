@@ -1,0 +1,282 @@
+<Window x:Class="PhoneBridge.Desktop.Views.FloatingCardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:PhoneBridge.Desktop.Controls"
+        Width="390"
+        SizeToContent="Height"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        Focusable="False"
+        PreviewMouseUp="Card_PreviewMouseUp"
+        MouseEnter="Card_MouseEnter"
+        MouseLeave="Card_MouseLeave"
+        MouseLeftButtonDown="Card_MouseLeftButtonDown"
+        MouseMove="Card_MouseMove"
+        MouseLeftButtonUp="Card_MouseLeftButtonUp"
+        LostMouseCapture="Card_LostMouseCapture">
+    <Border x:Name="CardRoot"
+            Margin="8"
+            Background="{DynamicResource BgSurfaceBrush}"
+            BorderBrush="{DynamicResource BorderHairlineBrush}"
+            BorderThickness="1"
+            CornerRadius="24"
+            RenderTransformOrigin="0.5,0.5"
+            Cursor="Hand">
+        <Border.RenderTransform>
+            <TransformGroup>
+                <ScaleTransform x:Name="CardScale" ScaleX="1" ScaleY="1" />
+                <TranslateTransform x:Name="SlideTransform" X="0" />
+            </TransformGroup>
+        </Border.RenderTransform>
+        <Border.Effect>
+            <DropShadowEffect x:Name="CardShadow"
+                              BlurRadius="15"
+                              ShadowDepth="3"
+                              Opacity="0.22"
+                              Color="#FF000000" />
+        </Border.Effect>
+        <Grid>
+            <StackPanel x:Name="CardContent" Margin="16,12,16,14">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border x:Name="MessageTile" Background="{DynamicResource AccentSoftBgBrush}" HorizontalAlignment="Left"
+                            Width="42" Height="42" CornerRadius="15" VerticalAlignment="Center">
+                        <Grid>
+                            <Path x:Name="FileGlyph" StrokeThickness="1.8" Width="22" Height="22" Stretch="Uniform"
+                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Data="M2,6 Q2,4 4,4 H9 L11,6 H20 Q22,6 22,8 V19 Q22,21 20,21 H4 Q2,21 2,19 Z M12,9 V17 M9,14 L12,17 L15,14"/>
+                        <TextBlock x:Name="MessageGlyph" Text="&#xE8BD;" FontFamily="Segoe MDL2 Assets"
+                                   FontSize="20" Foreground="{DynamicResource AccentTextBrush}"
+                                   VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <!-- Source, time, disclosure and close occupy separate columns. -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <DockPanel VerticalAlignment="Center" ClipToBounds="True">
+                        <Ellipse x:Name="SemanticDot"
+                                 Width="6"
+                                 Height="6"
+                                 Margin="0,0,6,0"
+                                 VerticalAlignment="Center"
+                                 Fill="{DynamicResource AccentMicroBrush}" />
+                        <TextBlock x:Name="LinkLabelText" DockPanel.Dock="Right" MaxWidth="84" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="AppNameText" TextTrimming="CharacterEllipsis"
+                                   Text="短信"
+                                   Foreground="{DynamicResource AccentTextBrush}"
+                                   FontWeight="SemiBold"
+                                   FontSize="12"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <TextBlock x:Name="TimeText"
+                               Grid.Column="1"
+                               Text="13:05"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               FontSize="11"
+                               VerticalAlignment="Center"
+                               Margin="8,0,6,0" />
+
+                    <Button x:Name="Disclosure" Grid.Column="2" Width="24" Height="22" Padding="0"
+                            Style="{DynamicResource GhostButton}" FontFamily="Segoe MDL2 Assets"
+                            FontSize="11" Focusable="False" Click="Disclosure_Click"/>
+                    <Button x:Name="CloseButton"
+                            Grid.Column="3"
+                            Width="22"
+                            Height="22"
+                            Focusable="False"
+                            IsTabStop="False"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Click="CloseButton_Click">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" Background="Transparent" CornerRadius="5">
+                                    <Path Data="M 1,1 L 9,9 M 9,1 L 1,9"
+                                          Width="10"
+                                          Height="10"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          Stroke="{DynamicResource TextMutedBrush}"
+                                          StrokeThickness="1.5"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgWellBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </Grid>
+
+                <!-- Sender / Title -->
+                <TextBlock x:Name="SenderText"
+                           Text="示例服务"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           FontWeight="SemiBold"
+                           FontSize="15"
+                           Margin="0,2,0,2"
+                           TextTrimming="CharacterEllipsis" />
+
+                <!-- Preview -->
+                <TextBlock x:Name="PreviewText" ClipToBounds="True"
+                           Text="本次登录验证码，请勿泄露给他人"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           FontSize="12.5"
+                           TextWrapping="Wrap"
+                           MaxHeight="44"
+                           TextTrimming="CharacterEllipsis" />
+
+                    </StackPanel>
+                </Grid>
+                <StackPanel x:Name="ActionArea" ClipToBounds="True">
+                <!-- Actions span the card, independent of the leading icon. -->
+                <StackPanel x:Name="OtpActionPanel" Margin="0,11,0,0" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="108" />
+                        </Grid.ColumnDefinitions>
+
+                        <Viewbox Grid.Column="0" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                        <controls:CodeSlotsControl x:Name="OtpCodeSlots"
+                                                   Grid.Column="0"
+                                                   SlotCount="6"
+                                                   GroupSize="0"
+                                                   IsCompact="True"
+                                                   IsReadOnly="True"
+                                                   VerticalAlignment="Center" />
+
+                        </Viewbox>
+                        <Button x:Name="CopyOtpButton"
+                                Grid.Column="1"
+                                Height="32"
+                                Margin="10,0,0,0"
+                                Padding="10,0"
+                                Focusable="False"
+                                IsTabStop="False"
+                                Style="{DynamicResource SpecularPrimaryButton}"
+                                Click="CopyOtpButton_Click">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="CopyOtpIcon"
+                                      Data="M 4,4 L 4,1.5 C 4,1 4.4,0.6 4.9,0.6 L 11.1,0.6 C 11.6,0.6 12,1 12,1.5 L 12,9.5 C 12,10 11.6,10.4 11.1,10.4 L 9.5,10.4 M 1.5,3.6 L 8.1,3.6 C 8.6,3.6 9,4 9,4.5 L 9,12.5 C 9,13 8.6,13.4 8.1,13.4 L 1.5,13.4 C 1,13.4 0.6,13 0.6,12.5 L 0.6,4.5 C 0.6,4 1,3.6 1.5,3.6 Z"
+                                      Width="13"
+                                      Height="14"
+                                      Stretch="Uniform"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.35"
+                                      StrokeLineJoin="Round"
+                                      Margin="0,0,6,0"
+                                      VerticalAlignment="Center" />
+                                <TextBlock x:Name="CopyOtpButtonLabel"
+                                           Text="复制验证码"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <TextBlock x:Name="CopyStatusText"
+                               Text=""
+                               Foreground="{DynamicResource SuccessFgBrush}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Margin="0,4,0,0"
+                               Visibility="Collapsed" />
+                </StackPanel>
+
+                <!-- File Completed Variant: Dual Action Buttons (OPEN_RECEIVED_FILE / OPEN_RECEIVED_FOLDER by transferId) -->
+                <StackPanel x:Name="FileActionPanel" Margin="0,11,0,0" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button x:Name="OpenFileButton"
+                                AutomationProperties.AutomationId="OpenReceivedFileButton"
+                                Grid.Column="0"
+                                Content="打开文件"
+                                Height="30"
+                                Focusable="False"
+                                IsTabStop="False"
+                                Cursor="Hand"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Click="OpenFileButton_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Bd"
+                                            Background="{DynamicResource AccentSoftBgBrush}"
+                                            BorderBrush="{DynamicResource AccentBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="{DynamicResource ActionRadius}">
+                                        <ContentPresenter HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          TextBlock.Foreground="{DynamicResource AccentTextBrush}" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <Button x:Name="OpenFolderButton"
+                                AutomationProperties.AutomationId="OpenReceivedFolderButton"
+                                Grid.Column="2"
+                                Content="打开所在目录"
+                                Height="30"
+                                Padding="8,0"
+                                Focusable="False"
+                                IsTabStop="False"
+                                Style="{DynamicResource SecondaryButton}"
+                                FontSize="12"
+                                Click="OpenFolderButton_Click" />
+                    </Grid>
+                    <TextBlock x:Name="FileActionStatusText"
+                               Text=""
+                               Foreground="{DynamicResource SuccessFgBrush}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Margin="0,4,0,0"
+                               Visibility="Collapsed" />
+                </StackPanel>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- React Bits SwipeToast Bottom 2px Bidirectional Edge-Faded Fuse Line -->
+            <Rectangle x:Name="FuseBar"
+                       Height="2"
+                       VerticalAlignment="Bottom"
+                       Margin="42,0,42,0"
+                       Fill="{DynamicResource FusePrimaryBrush}"
+                       RenderTransformOrigin="0.5,0.5"
+                       IsHitTestVisible="False">
+                <Rectangle.RenderTransform>
+                    <ScaleTransform x:Name="FuseScale" ScaleX="1" ScaleY="1" />
+                </Rectangle.RenderTransform>
+            </Rectangle>
+        </Grid>
+    </Border>
+</Window>

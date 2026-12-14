@@ -1,0 +1,108 @@
+<UserControl x:Class="PhoneBridge.Desktop.Controls.BellToggleControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Cursor="Hand">
+    <Button x:Name="PillButton"
+            Click="PillButton_Click"
+            FocusVisualStyle="{x:Null}"
+            SnapsToDevicePixels="True">
+        <Button.Template>
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="RootBorder"
+                        Background="{DynamicResource BgWellBrush}"
+                        BorderBrush="{DynamicResource BorderHairlineBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,5">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- Bell Vector + Clapper + Sound Waves / Slash -->
+                        <Grid Width="18" Height="18" Margin="0,0,6,0" ClipToBounds="False">
+                            <!-- Sound Wave Arcs (shown when reminding) -->
+                            <Path x:Name="WaveLeft"
+                                  Data="M 2.5,5.5 A 6,6 0 0 0 2.5,11.5"
+                                  Stroke="{DynamicResource AccentTextBrush}"
+                                  StrokeThickness="1.35"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Opacity="0.65"
+                                  RenderTransformOrigin="0.5,0.5">
+                                <Path.RenderTransform>
+                                    <ScaleTransform x:Name="WaveLeftScale" ScaleX="1" ScaleY="1" />
+                                </Path.RenderTransform>
+                            </Path>
+                            <Path x:Name="WaveRight"
+                                  Data="M 15.5,5.5 A 6,6 0 0 1 15.5,11.5"
+                                  Stroke="{DynamicResource AccentTextBrush}"
+                                  StrokeThickness="1.35"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Opacity="0.65"
+                                  RenderTransformOrigin="0.5,0.5">
+                                <Path.RenderTransform>
+                                    <ScaleTransform x:Name="WaveRightScale" ScaleX="1" ScaleY="1" />
+                                </Path.RenderTransform>
+                            </Path>
+
+                            <!-- Bell Body & Clapper (pivots from top center) -->
+                            <Grid x:Name="BellGroup" RenderTransformOrigin="0.5,0.12">
+                                <Grid.RenderTransform>
+                                    <RotateTransform x:Name="BellRotate" Angle="0" />
+                                </Grid.RenderTransform>
+                                <Path x:Name="BellPath"
+                                      Data="M 13.5,7.2 A 4.5,4.5 0 0 0 4.5,7.2 C 4.5,11.4 2.8,12.8 2.8,12.8 L 15.2,12.8 C 15.2,12.8 13.5,11.4 13.5,7.2 Z"
+                                      Stroke="{DynamicResource TextSecondaryBrush}"
+                                      StrokeThickness="1.5"
+                                      StrokeLineJoin="Round"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                                <Path x:Name="ClapperPath"
+                                      Data="M 7.5,14.3 A 1.7,1.7 0 0 0 10.5,14.3"
+                                      Stroke="{DynamicResource TextSecondaryBrush}"
+                                      StrokeThickness="1.5"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      RenderTransformOrigin="0.5,0.2">
+                                    <Path.RenderTransform>
+                                        <RotateTransform x:Name="ClapperRotate" Angle="0" />
+                                    </Path.RenderTransform>
+                                </Path>
+                            </Grid>
+
+                            <!-- Muted Diagonal Slash (shown when DND is active) -->
+                            <Path x:Name="SlashPath"
+                                  Data="M 3,3 L 15,15"
+                                  Stroke="{DynamicResource WarningFgBrush}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Visibility="Collapsed" />
+                        </Grid>
+
+                        <!-- Crossfading Label -->
+                        <Grid>
+                            <TextBlock x:Name="RemindLabel"
+                                       Text="提醒中"
+                                       FontSize="12"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock x:Name="DndLabel"
+                                       Text="勿扰中"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource WarningFgBrush}"
+                                       VerticalAlignment="Center"
+                                       Opacity="0" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource BgHoverBrush}" />
+                        <Setter TargetName="RootBorder" Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Button.Template>
+    </Button>
+</UserControl>

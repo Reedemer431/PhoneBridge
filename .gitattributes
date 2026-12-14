@@ -1,0 +1,5 @@
+/.handoff/TASK.md -text
+/.handoff/issued/*.md -text
+/.agents/skills/phase-gate/SKILL.md -text
+/需求文档.md -text
+/项目架构设计.md -text

@@ -1,0 +1,398 @@
+package org.phonebridge.platform
+
+import com.phonebridge.feature.ui.contracts.UiErrorCode
+import com.phonebridge.feature.ui.contracts.WifiDirectPhase
+import com.phonebridge.feature.ui.contracts.WifiDirectState
+import java.io.Closeable
+import java.io.IOException
+import java.io.InputStream
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+import org.junit.Assert.*
+import org.junit.Test
+
+class PhoneDirectTest {
+    private val phone = LanHello("android", "windows", listOf("RFCOMM_SMALL_TRANSFER", "WIFI_DIRECT_BOOTSTRAP"))
+    private val lan = LanHello("android", "windows", listOf("LAN_TRANSFER"))
+    private val local = ipv4("192.0.2.22")
+    private val go = InetSocketAddress(ipv4("192.0.2.1"), 42737)
+
+    @Test
+    fun policyKeepsLocalCapabilityIndependentAndRejectsOldPeers() = fixture { f ->
+        assertTrue(f.latest.supported)
+        assertEquals(UiErrorCode.LINK_UNAVAILABLE, f.direct.enable(true).errorCode)
+        f.session.route = PhoneRoute(PhoneRoute.Kind.LAN, lan)
+        assertTrue(f.direct.enable(true).accepted)
+        assertEquals(0, f.platform.requests.size)
+        f.session.route = PhoneRoute(PhoneRoute.Kind.RFCOMM, phone.copy(capabilities = listOf("RFCOMM_SMALL_TRANSFER")))
+        f.direct.pathChanged(7, f.session.route!!.hello)
+        assertEquals(UiErrorCode.UNSUPPORTED_FEATURE, f.direct.enable(true).errorCode)
+        f.direct.request("LARGE_BATCH")
+        f.direct.enable(false)
+        f.awaitPhase(WifiDirectPhase.OFF)
+        assertTrue(f.session.sent.isEmpty())
+        f.platform.hardware = false
+        assertEquals(UiErrorCode.DIRECT_NO_ADAPTER, f.direct.enable(true).errorCode)
+        f.awaitPhase(WifiDirectPhase.FAILED)
+        assertFalse(f.latest.supported)
+        f.direct.enable(false)
+        f.awaitPhase(WifiDirectPhase.OFF)
+        println("Android coordinator policy: supported without RFCOMM, LAN starts=0, old-peer extension frames=0, offline and NO_ADAPTER distinguished")
+    }
+
+    @Test
+    fun fourTriggersHaveOneRequestAndUnknownPreflightStopsAtLimitPlusOne() {
+        val limit = PhoneTransfers.SMALL_LIMIT
+        var observed = 0L
+        val unknown = PhoneTransferSource("synthetic.bin", "application/octet-stream", null, false, false, {
+            object : InputStream() {
+                override fun read() = error("fixture requires bounded reads")
+                override fun read(bytes: ByteArray, offset: Int, count: Int): Int {
+                    observed += count
+                    check(observed <= limit + 1)
+                    return count
+                }
+            }
+        }, {})
+        val known = PhoneTransferSource("known.bin", "application/octet-stream", limit + 1, true, false,
+            { error("known oversize source must not be opened") }, {})
+        listOf("known", "unknown", "paused", "manual").forEach { trigger -> fixture { f ->
+            f.rfcomm()
+            when (trigger) {
+                "known" -> { assertEquals(limit + 1, PhoneTransfers.preflight(listOf(known), true).second); f.direct.request("LARGE_BATCH") }
+                "unknown" -> { assertNull(PhoneTransfers.preflight(listOf(unknown), true).second); f.direct.request("LARGE_BATCH") }
+                "paused" -> f.direct.request("PAUSED_BATCH")
+                else -> assertTrue(f.direct.enable(true).accepted)
+            }
+            val id = f.pending()
+            f.direct.onOffer(7, invitation(id))
+            f.direct.onOffer(7, invitation(id))
+            await { f.platform.requests.size == 1 }
+            f.direct.enable(false)
+            f.awaitPhase(WifiDirectPhase.OFF)
+            assertEquals(1, f.platform.requests.size)
+            assertEquals(1, f.platform.released.get())
+            assertEquals(1, f.session.sent.count { it.type == "DIRECT_REQUEST" })
+            assertTrue(f.direct.enable(false).accepted)
+            val late = f.network()
+            f.platform.ready!!(late)
+            await { late.closed.get() }
+            assertEquals(WifiDirectPhase.OFF, f.latest.phase)
+            println("Android coordinator trigger=$trigger requests=1 duplicate ignored close idempotent late network released")
+        } }
+        assertEquals(limit + 1, observed)
+        println("Android Bluetooth preflight stopped at $observed bytes")
+    }
+
+    @Test
+    fun manualDisconnectReleasesDirectJoinAndReconnectedBluetoothCanRequestAgain() = fixture { f ->
+        f.rfcomm()
+        f.direct.request("PAUSED_BATCH")
+        val original = f.pending()
+        f.direct.onOffer(7, invitation(original))
+        await { f.platform.requests.size == 1 && f.platform.ready != null }
+        val oldReady = checkNotNull(f.platform.ready)
+
+        f.session.route = null
+        f.direct.disconnect()
+        f.awaitPhase(WifiDirectPhase.OFF)
+        assertEquals(1, f.platform.released.get())
+        val staleNetwork = f.network()
+        oldReady(staleNetwork)
+        await { staleNetwork.closed.get() }
+        assertTrue(staleNetwork.events.isEmpty())
+
+        f.rfcomm()
+        f.direct.request("PAUSED_BATCH")
+        await { f.session.sent.count { it.type == "DIRECT_REQUEST" } == 2 }
+        assertNotEquals(original, f.session.sent.last().id)
+    }
+
+    @Test
+    fun wifiOffResumesTheOriginalInvitationFromEitherSide() {
+        for (startedOnPhone in listOf(true, false)) fixture { f ->
+            f.rfcomm()
+            f.platform.wifiEnabled = false
+            val id = if (startedOnPhone) {
+                assertTrue(f.direct.enable(true).accepted)
+                f.pending()
+            } else "windows-invitation"
+            val offer = invitation(id)
+            f.direct.onOffer(7, offer)
+            f.awaitPhase(WifiDirectPhase.JOINING)
+            await { f.platform.wifiPrompt != null }
+            assertTrue(f.platform.requests.isEmpty())
+
+            f.platform.wifiEnabled = true
+            val result = checkNotNull(f.platform.wifiPrompt)
+            result(true)
+            result(true)
+            f.session.acceptLan = true
+            await { f.platform.requests.size == 1 }
+            assertEquals(listOf(id), f.platform.requests.toList())
+            assertEquals(1, f.platform.promptsReleased.get())
+            f.platform.ready!!(f.network())
+            f.awaitPhase(WifiDirectPhase.READY)
+            assertEquals(0, f.platform.released.get())
+            assertEquals(if (startedOnPhone) 1 else 0, f.session.sent.count { it.type == "DIRECT_REQUEST" })
+        }
+    }
+
+    @Test
+    fun declineCancelAndExpiryReleaseWifiPromptAndIgnoreLateApproval() {
+        for ((code, error) in listOf(
+            "JOIN_DECLINED" to UiErrorCode.DIRECT_JOIN_DECLINED,
+            "CLOSED" to UiErrorCode.NONE,
+            "EXPIRED" to UiErrorCode.DIRECT_EXPIRED,
+        )) fixture { f ->
+            f.rfcomm()
+            f.platform.wifiEnabled = false
+            val id = "windows-invitation"
+            f.direct.onOffer(7, invitation(id))
+            await { f.platform.wifiPrompt != null }
+            val result = checkNotNull(f.platform.wifiPrompt)
+            when (code) {
+                "JOIN_DECLINED" -> result(false)
+                "CLOSED" -> f.direct.enable(false)
+                "EXPIRED" -> { f.clock = 120_000; f.direct.checkExpiry() }
+            }
+            f.awaitPhase(if (code == "CLOSED") WifiDirectPhase.OFF else WifiDirectPhase.FAILED)
+            assertEquals(error, f.latest.errorCode)
+            assertEquals(1, f.platform.promptsReleased.get())
+            assertEquals(listOf(Frame(id, "DIRECT_END", code)), f.session.sent.toList())
+
+            f.platform.wifiEnabled = true
+            result(true)
+            f.direct.enable(true)
+            f.awaitPhase(WifiDirectPhase.NEGOTIATING)
+            assertTrue(f.platform.requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun validatedCellularAllowsAHotspotOnSingleWifiWhilePreservingInternet() {
+        val wifi = DirectInternetRoute(wifi = true, validated = true)
+        val mobile = DirectInternetRoute(wifi = false, validated = true, cellular = true)
+        val offline = DirectInternetRoute(wifi = false, validated = false)
+
+        val singleWifi = DirectInternetPolicy(wifi, supportsConcurrentWifi = false)
+        assertFalse(singleWifi.canJoin(cellularReady = false))
+        assertTrue(singleWifi.canJoin(cellularReady = true))
+        assertFalse(singleWifi.interrupted(mobile, usingCellular = true))
+        assertTrue(singleWifi.interrupted(offline, usingCellular = true))
+
+        val concurrent = DirectInternetPolicy(wifi, supportsConcurrentWifi = true)
+        assertTrue(concurrent.canJoin(cellularReady = false))
+        assertFalse(concurrent.interrupted(wifi, usingCellular = false))
+        assertTrue(concurrent.interrupted(mobile, usingCellular = false))
+
+        val localPlusMobile = DirectInternetPolicy(mobile, supportsConcurrentWifi = false)
+        assertFalse(localPlusMobile.canJoin(cellularReady = false))
+        assertTrue(localPlusMobile.canJoin(cellularReady = true))
+        assertFalse(localPlusMobile.interrupted(mobile, usingCellular = true))
+        assertTrue(localPlusMobile.interrupted(offline, usingCellular = true))
+        val offlineOnly = DirectInternetPolicy(offline, supportsConcurrentWifi = false)
+        assertTrue(offlineOnly.canJoin(cellularReady = false))
+        assertFalse(offlineOnly.interrupted(offline, usingCellular = false))
+        assertTrue(offlineOnly.interrupted(offline, usingCellular = true))
+    }
+
+    @Test
+    fun internetConflictRejectsTheInviteOrReleasesTheDirectLink() {
+        for (joined in listOf(false, true)) fixture { f ->
+            f.rfcomm()
+            val id = "windows-invitation"
+            if (!joined) f.platform.requestFailure = "INTERNET_CONFLICT"
+            f.direct.onOffer(7, invitation(id))
+            if (joined) {
+                await { f.platform.requests.size == 1 }
+                f.session.acceptLan = true
+                val network = f.network()
+                f.platform.ready!!(network)
+                f.awaitPhase(WifiDirectPhase.READY)
+                f.platform.failed!!("INTERNET_CONFLICT")
+                f.awaitPhase(WifiDirectPhase.FAILED)
+                assertTrue(network.closed.get())
+                assertEquals(1, f.platform.released.get())
+            } else {
+                f.awaitPhase(WifiDirectPhase.FAILED)
+                assertTrue(f.platform.requests.isEmpty())
+            }
+            assertEquals(UiErrorCode.DIRECT_INTERNET_CONFLICT, f.latest.errorCode)
+            assertEquals(listOf(Frame(id, "DIRECT_END", "JOIN_UNAVAILABLE")), f.session.sent.toList())
+            assertEquals(PhoneRoute.Kind.RFCOMM, f.session.route?.kind)
+        }
+    }
+
+    @Test
+    fun rejectsPhysicalAssociationUntilAuthenticationAndReportsFailures() {
+        for (mode in listOf("pin", "capability", "ready")) fixture { f ->
+            f.rfcomm()
+            f.direct.enable(true)
+            f.direct.onOffer(7, invitation(f.pending()))
+            await { f.platform.requests.size == 1 }
+            f.session.acceptLan = mode == "ready"
+            val network = f.network(badPin = mode == "pin")
+            f.platform.ready!!(network)
+            f.awaitPhase(if (mode == "ready") WifiDirectPhase.READY else WifiDirectPhase.FAILED)
+            assertTrue(f.states.any { it.phase == WifiDirectPhase.AUTHENTICATING })
+            if (mode != "ready") {
+                assertTrue(f.states.none { it.phase == WifiDirectPhase.READY })
+                assertEquals(UiErrorCode.SESSION_MISMATCH, f.latest.errorCode)
+            } else {
+                await { network.events.size == 6 }
+                assertEquals(listOf("bind", "connect", "verify", "bind", "connect", "verify"), network.events.toList())
+                f.platform.failed!!("LINK_LOST")
+                f.awaitPhase(WifiDirectPhase.FAILED)
+                await { network.closed.get() }
+                assertThrows(IOException::class.java) { network.dial(go) }
+                assertEquals(6, network.events.size)
+            }
+            assertTrue(f.latest.supported)
+            println("Android coordinator auth=$mode READY=${mode == "ready"} orderedSocketEvents=${network.events.size} fallbackDials=0")
+        }
+        for ((code, expected) in listOf(
+            "NO_ADAPTER" to UiErrorCode.DIRECT_NO_ADAPTER, "WIFI_OFF" to UiErrorCode.DIRECT_WIFI_OFF,
+            "LEGACY_UNSUPPORTED" to UiErrorCode.DIRECT_LEGACY_UNSUPPORTED, "BUSY" to UiErrorCode.DIRECT_BUSY,
+            "EXPIRED" to UiErrorCode.DIRECT_EXPIRED, "JOIN_DECLINED" to UiErrorCode.DIRECT_JOIN_DECLINED,
+            "JOIN_UNAVAILABLE" to UiErrorCode.DIRECT_JOIN_UNAVAILABLE, "PERMISSION_REQUIRED" to UiErrorCode.PERMISSION_REQUIRED,
+        )) fixture { f ->
+            f.rfcomm(); f.direct.enable(true)
+            val id = f.pending()
+            f.direct.onOffer(7, invitation(id))
+            await { f.platform.requests.size == 1 }
+            f.direct.onEnd(7, "another-id", code)
+            if (code == "EXPIRED") { f.clock = 120_000; f.direct.checkExpiry() }
+            else if (code == "JOIN_DECLINED") f.direct.onEnd(7, id, code)
+            else f.platform.failed!!(code)
+            f.awaitPhase(WifiDirectPhase.FAILED)
+            assertEquals(expected, f.latest.errorCode)
+            assertEquals(PhoneRoute.Kind.RFCOMM, f.session.route!!.kind)
+            assertEquals(1, f.platform.released.get())
+            println("Android coordinator platform=$code ui=$expected route=RFCOMM")
+        }
+    }
+
+    @Test
+    fun boundSocketRejectsOffPrefixAndWrongLocalInterface() {
+        val offPrefix = InetSocketAddress(ipv4("198.51.100.1"), go.port)
+        val network = Network()
+        assertThrows(IOException::class.java) { network.dial(offPrefix) }
+        assertTrue(network.events.isEmpty())
+        assertThrows(IOException::class.java) { Network(actualLocal = ipv4("198.51.100.22")).dial(go) }
+        network.close()
+        assertThrows(IOException::class.java) { network.dial(go) }
+    }
+
+    private inner class Fixture : Closeable {
+        @Volatile var clock = 0L
+        val platform = Platform()
+        val session = Session()
+        val states = CopyOnWriteArrayList<WifiDirectState>()
+        val completed = CountDownLatch(1)
+        val direct = PhoneDirect(platform, session, { state ->
+            check(state.supported || state.phase in listOf(WifiDirectPhase.OFF, WifiDirectPhase.FAILED))
+            states += state
+            if (state.phase == WifiDirectPhase.FAILED || state.phase == WifiDirectPhase.OFF && states.size > 1) completed.countDown()
+        }, { clock })
+        val latest get() = states.last()
+        init {
+            session.ready = { direct.routeChanged(PhoneRoute(PhoneRoute.Kind.DIRECT, lan)) }
+            session.completed = completed
+        }
+        fun rfcomm() { session.route = PhoneRoute(PhoneRoute.Kind.RFCOMM, phone); direct.pathChanged(7, phone) }
+        fun pending(): String { await { session.sent.any { it.type == "DIRECT_REQUEST" } }; return session.sent.first().id }
+        fun awaitPhase(phase: WifiDirectPhase) = await { latest.phase == phase }
+        fun network(badPin: Boolean = false) = Network(badPin)
+        override fun close() { completed.countDown(); direct.close() }
+    }
+
+    private inner class Network(private val badPin: Boolean = false, private val actualLocal: Inet4Address = local) : PhoneDirectNetwork {
+        val closed = AtomicBoolean()
+        val events = CopyOnWriteArrayList<String>()
+        override val endpoints = listOf(go)
+        private val bound = DirectSocketBinding({ DirectLinkProperties(listOf(local), listOf(DirectPrefix(go.address as Inet4Address, 24))) }, { socket ->
+            check(!socket.isConnected); events += "bind"
+        })
+        override fun dial(endpoint: InetSocketAddress): SSLSocket {
+            if (closed.get()) throw IOException("network closed")
+            val socket = object : Socket() {
+                private var peer: SocketAddress? = null
+                override fun connect(endpoint: SocketAddress, timeout: Int) { events += "connect"; peer = endpoint }
+                override fun getRemoteSocketAddress() = peer
+                override fun getLocalAddress(): InetAddress { events += "verify"; return actualLocal }
+            }
+            bound.connect(socket, endpoint, 3000)
+            if (badPin) throw SSLHandshakeException("fixture pin mismatch")
+            return SSLSocketFactory.getDefault().createSocket() as SSLSocket
+        }
+        override fun close() { if (closed.compareAndSet(false, true)) bound.close() }
+    }
+
+    private class Platform : PhoneDirectPlatform {
+        @Volatile var hardware = true
+        @Volatile var wifiEnabled = true
+        @Volatile var wifiPrompt: ((Boolean) -> Unit)? = null
+        @Volatile var requestFailure: String? = null
+        override val supported get() = hardware
+        val requests = CopyOnWriteArrayList<String>()
+        val released = AtomicInteger()
+        val promptsReleased = AtomicInteger()
+        @Volatile var ready: ((PhoneDirectNetwork) -> Unit)? = null
+        @Volatile var failed: ((String) -> Unit)? = null
+        override fun hasPermission() = true
+        override fun isWifiEnabled() = wifiEnabled
+        override fun requestWifiEnable(result: (Boolean) -> Unit): Closeable {
+            wifiPrompt = result
+            return Closeable { promptsReleased.incrementAndGet() }
+        }
+        override fun request(invitation: DirectInvitation, ready: (PhoneDirectNetwork) -> Unit, failed: (String) -> Unit): Closeable {
+            requestFailure?.let { throw DirectPlatformFailure(it) }
+            this.ready = ready; this.failed = failed
+            requests += invitation.id
+            return Closeable { released.incrementAndGet() }
+        }
+    }
+
+    private data class Frame(val id: String, val type: String, val value: String)
+    private class Session : PhoneDirectControl {
+        @Volatile var route: PhoneRoute? = null
+        val sent = CopyOnWriteArrayList<Frame>()
+        var acceptLan = false
+        lateinit var ready: () -> Unit
+        lateinit var completed: CountDownLatch
+        override fun directRoute() = route
+        override fun sendDirect(path: Long, hello: LanHello, id: String, type: String, field: String, value: String): Int {
+            assertEquals(7L, path); sent += Frame(id, type, value); return 0
+        }
+        override fun runDirect(socket: SSLSocket, authorize: () -> Boolean, dial: (Int) -> SSLSocket): Boolean {
+            if (!authorize() || !acceptLan) return false
+            ready()
+            dial(42737).close()
+            completed.await(3, TimeUnit.SECONDS)
+            return true
+        }
+    }
+
+    private fun invitation(id: String) = DirectInvitation(id, "synthetic", "synthetic", listOf(go))
+    private fun fixture(action: (Fixture) -> Unit) = Fixture().use(action)
+    private fun ipv4(text: String) = InetAddress.getByName(text) as Inet4Address
+    private fun await(predicate: () -> Boolean) {
+        val start = System.nanoTime()
+        while (!predicate()) {
+            check(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(4)) { "coordinator fixture timed out" }
+            Thread.sleep(5)
+        }
+    }
+}

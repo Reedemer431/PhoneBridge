@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <title>方案 F · 石墨 × 银白</title>
+  <defs>
+    <linearGradient id="graphite" x1="0" y1="0" x2="0.4383711468" y2="0.8987940463">
+      <stop offset="0" stop-color="#464A52"/>
+      <stop offset="1" stop-color="#17191F"/>
+    </linearGradient>
+  </defs>
+  <rect id="background" width="100" height="100" rx="24" fill="url(#graphite)"/>
+  <g id="wave" fill="none" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#FFFFFF" d="M18,59 L31,33 C38.33,18.33 60.33,29.33 53,44 L47,56"/>
+    <path stroke="#ADB5C1" d="M82,41 L69,67 C61.67,81.67 39.67,70.67 47,56 L50,50"/>
+  </g>
+</svg>

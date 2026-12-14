@@ -1,0 +1,15 @@
+[package]
+name = "phonebridge-android"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+test-probe = []
+
+[dependencies]
+jni = "0.21.1"
+phonebridge-core.workspace = true

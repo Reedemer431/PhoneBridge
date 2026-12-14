@@ -1,0 +1,164 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 灵动岛 · 伸缩胶囊 -->
+    <Color x:Key="BgCanvasColor">#FF101114</Color>
+    <Color x:Key="BgSurfaceColor">#FF101014</Color>
+    <Color x:Key="BgWellColor">#FF101114</Color>
+    <Color x:Key="BgHoverColor">#FF292A30</Color>
+    <Color x:Key="BorderHairlineColor">#FF323339</Color>
+    <Color x:Key="BorderStrongColor">#FF474950</Color>
+    <Color x:Key="TextPrimaryColor">#FFFBFAF7</Color>
+    <Color x:Key="TextSecondaryColor">#FFC0BFC7</Color>
+    <Color x:Key="TextMutedColor">#FFA5A5AE</Color>
+
+    <Color x:Key="AccentMicroColor">#FFFFCB78</Color>
+    <Color x:Key="AccentSurfaceColor">#FFFFCB78</Color>
+    <Color x:Key="AccentSurfaceHoverColor">#FFFFD695</Color>
+    <Color x:Key="AccentSurfacePressedColor">#FFEAB360</Color>
+    <Color x:Key="AccentSurfaceBorderColor">#FFFFD694</Color>
+    <Color x:Key="AccentOnPrimaryColor">#FF241A0A</Color>
+    <Color x:Key="AccentSoftBgColor">#FF34291B</Color>
+    <Color x:Key="AccentBorderColor">#FF735932</Color>
+    <Color x:Key="AccentTextColor">#FFFFCC7D</Color>
+    <Color x:Key="SpotlightGlowColor">#1EFFCB78</Color>
+    <Color x:Key="MetaBallColor">#24FFCB78</Color>
+    <Color x:Key="MetaBallSecondaryColor">#1C1D353C</Color>
+    <Color x:Key="ShinyBaseColor">#FFF6F4F0</Color>
+    <Color x:Key="ShinyHighlightColor">#FFFFCB78</Color>
+
+    <Color x:Key="SuccessFgColor">#FF34D399</Color>
+    <Color x:Key="SuccessBgColor">#FF132A22</Color>
+    <Color x:Key="SuccessBorderColor">#FF1D4D3B</Color>
+
+    <Color x:Key="WarningFgColor">#FFFBBF24</Color>
+    <Color x:Key="WarningBgColor">#FF2B2315</Color>
+    <Color x:Key="WarningBorderColor">#FF4D3B1D</Color>
+    <Color x:Key="WarningFuseColor">#FFF59E0B</Color>
+
+    <Color x:Key="ErrorFgColor">#FFF87171</Color>
+    <Color x:Key="ErrorBgColor">#FF2E171A</Color>
+    <Color x:Key="ErrorBorderColor">#FF5C282E</Color>
+
+    <Color x:Key="InfoFgColor">#FF60A5FA</Color>
+    <Color x:Key="InfoBgColor">#FF172538</Color>
+    <Color x:Key="InfoBorderColor">#FF274266</Color>
+
+    <Color x:Key="ToggleTrackOffColor">#FF282930</Color>
+    <Color x:Key="ToggleThumbColor">#FFFAFAFA</Color>
+    <Color x:Key="SliderTrackColor">#FF37383E</Color>
+    <Color x:Key="ScrimColor">#8809090B</Color>
+    <Color x:Key="ToastShadowColor">#FF000000</Color>
+    <Color x:Key="FolderBackColor">#FF815B2D</Color>
+    <Color x:Key="FolderFrontColor">#FFE9A748</Color>
+    <Color x:Key="FolderSheetColor">#FFFFF5DD</Color>
+    <Color x:Key="FolderSheetBorderColor">#FFD3A960</Color>
+
+    <!-- Brushes -->
+    <SolidColorBrush x:Key="BgCanvasBrush" Color="{StaticResource BgCanvasColor}" />
+    <SolidColorBrush x:Key="DialogBrush" Color="#1C1D21" />
+    <SolidColorBrush x:Key="BgSurfaceBrush" Color="{StaticResource BgSurfaceColor}" />
+    <SolidColorBrush x:Key="BgWellBrush" Color="{StaticResource BgWellColor}" />
+    <SolidColorBrush x:Key="BgHoverBrush" Color="{StaticResource BgHoverColor}" />
+    <SolidColorBrush x:Key="BorderHairlineBrush" Color="{StaticResource BorderHairlineColor}" />
+    <SolidColorBrush x:Key="BorderStrongBrush" Color="{StaticResource BorderStrongColor}" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
+
+    <SolidColorBrush x:Key="AccentMicroBrush" Color="{StaticResource AccentMicroColor}" />
+    <SolidColorBrush x:Key="AccentSurfaceBrush" Color="{StaticResource AccentSurfaceColor}" />
+    <SolidColorBrush x:Key="AccentSurfaceHoverBrush" Color="{StaticResource AccentSurfaceHoverColor}" />
+    <SolidColorBrush x:Key="AccentSurfacePressedBrush" Color="{StaticResource AccentSurfacePressedColor}" />
+    <SolidColorBrush x:Key="AccentSurfaceBorderBrush" Color="{StaticResource AccentSurfaceBorderColor}" />
+    <SolidColorBrush x:Key="AccentOnPrimaryBrush" Color="{StaticResource AccentOnPrimaryColor}" />
+    <SolidColorBrush x:Key="AccentSoftBgBrush" Color="{StaticResource AccentSoftBgColor}" />
+    <SolidColorBrush x:Key="AccentBorderBrush" Color="{StaticResource AccentBorderColor}" />
+    <SolidColorBrush x:Key="AccentTextBrush" Color="{StaticResource AccentTextColor}" />
+
+    <SolidColorBrush x:Key="SuccessFgBrush" Color="{StaticResource SuccessFgColor}" />
+    <SolidColorBrush x:Key="SuccessBgBrush" Color="{StaticResource SuccessBgColor}" />
+    <SolidColorBrush x:Key="SuccessBorderBrush" Color="{StaticResource SuccessBorderColor}" />
+
+    <SolidColorBrush x:Key="WarningFgBrush" Color="{StaticResource WarningFgColor}" />
+    <SolidColorBrush x:Key="WarningBgBrush" Color="{StaticResource WarningBgColor}" />
+    <SolidColorBrush x:Key="WarningBorderBrush" Color="{StaticResource WarningBorderColor}" />
+
+    <SolidColorBrush x:Key="ErrorFgBrush" Color="{StaticResource ErrorFgColor}" />
+    <SolidColorBrush x:Key="ErrorBgBrush" Color="{StaticResource ErrorBgColor}" />
+    <SolidColorBrush x:Key="ErrorBorderBrush" Color="{StaticResource ErrorBorderColor}" />
+
+    <SolidColorBrush x:Key="InfoFgBrush" Color="{StaticResource InfoFgColor}" />
+    <SolidColorBrush x:Key="InfoBgBrush" Color="{StaticResource InfoBgColor}" />
+    <SolidColorBrush x:Key="InfoBorderBrush" Color="{StaticResource InfoBorderColor}" />
+
+    <SolidColorBrush x:Key="ToggleTrackOffBrush" Color="{StaticResource ToggleTrackOffColor}" />
+    <SolidColorBrush x:Key="ToggleThumbBrush" Color="{StaticResource ToggleThumbColor}" />
+    <SolidColorBrush x:Key="SliderTrackBrush" Color="{StaticResource SliderTrackColor}" />
+    <SolidColorBrush x:Key="ScrimBrush" Color="{StaticResource ScrimColor}" />
+    <SolidColorBrush x:Key="FolderBackBrush" Color="{StaticResource FolderBackColor}" />
+    <SolidColorBrush x:Key="FolderFrontBrush" Color="{StaticResource FolderFrontColor}" />
+    <SolidColorBrush x:Key="FolderSheetBrush" Color="{StaticResource FolderSheetColor}" />
+    <SolidColorBrush x:Key="FolderSheetBorderBrush" Color="{StaticResource FolderSheetBorderColor}" />
+
+    <!-- Active PillNav Pill & Official React Bits Fill/Dot Tokens -->
+    <Color x:Key="PillNavTileColor">#FF2B2B31</Color>
+    <Color x:Key="PillNavFillColor">#FFFFCB78</Color>
+    <Color x:Key="PillNavFillInkColor">#FF241A0A</Color>
+    <Color x:Key="PillNavDotColor">#FFFFCB78</Color>
+    <SolidColorBrush x:Key="PillNavTileBrush" Color="{StaticResource PillNavTileColor}" />
+    <SolidColorBrush x:Key="PillNavFillBrush" Color="{StaticResource PillNavFillColor}" />
+    <SolidColorBrush x:Key="PillNavFillInkBrush" Color="{StaticResource PillNavFillInkColor}" />
+    <SolidColorBrush x:Key="PillNavDotBrush" Color="{StaticResource PillNavDotColor}" />
+    <SolidColorBrush x:Key="PillNavActiveBgBrush" Color="#FF34291B" />
+    <SolidColorBrush x:Key="PillNavActiveBorderBrush" Color="#FF735932" />
+    <SolidColorBrush x:Key="PillNavActiveFgBrush" Color="#FFFFCB78" />
+
+    <!-- Specular Top Edge Highlight for Night Primary Buttons -->
+    <LinearGradientBrush x:Key="SpecularTopEdgeBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#00FFCB78" Offset="0.0" />
+        <GradientStop Color="#AAFFCB78" Offset="0.5" />
+        <GradientStop Color="#00FFCB78" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Bidirectional Edge-Faded SwipeToast Fuse Gradients (#FFCB78) -->
+    <LinearGradientBrush x:Key="FusePrimaryBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#00FFCB78" Offset="0.0" />
+        <GradientStop Color="#CCFFCB78" Offset="0.22" />
+        <GradientStop Color="#FFFFCB78" Offset="0.5" />
+        <GradientStop Color="#CCFFCB78" Offset="0.78" />
+        <GradientStop Color="#00FFCB78" Offset="1.0" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="FuseSuccessBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#0010B981" Offset="0.0" />
+        <GradientStop Color="#CC10B981" Offset="0.22" />
+        <GradientStop Color="#FF10B981" Offset="0.5" />
+        <GradientStop Color="#CC10B981" Offset="0.78" />
+        <GradientStop Color="#0010B981" Offset="1.0" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="FuseWarningBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#00F59E0B" Offset="0.0" />
+        <GradientStop Color="#CCF59E0B" Offset="0.22" />
+        <GradientStop Color="#FFF59E0B" Offset="0.5" />
+        <GradientStop Color="#CCF59E0B" Offset="0.78" />
+        <GradientStop Color="#00F59E0B" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Edge Fade Masks for Animated List -->
+    <LinearGradientBrush x:Key="ListTopFadeBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF1C1D21" Offset="0.0" />
+        <GradientStop Color="#001C1D21" Offset="1.0" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="ListBottomFadeBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#001C1D21" Offset="0.0" />
+        <GradientStop Color="#FF1C1D21" Offset="1.0" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="DesktopBackground" Color="#101114" />
+    <SolidColorBrush x:Key="PanelFill" Color="#1C1D21" />
+    <SolidColorBrush x:Key="PanelStroke" Color="#323336" />
+    <SolidColorBrush x:Key="HeaderFill" Color="#101114" />
+    <SolidColorBrush x:Key="NoticeFill" Color="#090A0C" />
+    <LinearGradientBrush x:Key="HeroFill" StartPoint="0,0" EndPoint="1,0.7">
+        <GradientStop Color="#202125" Offset="0" /><GradientStop Color="#2F271F" Offset="1" />
+    </LinearGradientBrush>
+    <CornerRadius x:Key="ActionRadius">20</CornerRadius>
+</ResourceDictionary>

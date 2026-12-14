@@ -1,0 +1,680 @@
+{
+  "windows": {
+    "uiVersion": 1,
+    "revision": 7,
+    "sourceMode": "LIVE",
+    "hostConnected": true,
+    "binding": {
+      "phase": "BOUND",
+      "bindingId": "b-47",
+      "companionAssociated": true,
+      "bluetoothPaired": true,
+      "rfcommIdentityVerified": true,
+      "remainingManualAttempts": 5,
+      "protocolCompatible": true,
+      "isOverwritePending": false
+    },
+    "link": {
+      "mode": "LAN_FULL",
+      "bluetoothStandbyReady": true,
+      "pendingAckCount": 0,
+      "activeCapabilities": [
+        "NOTIFICATION_ACK",
+        "LAN_TRANSFER"
+      ]
+    },
+    "permissions": {
+      "items": []
+    },
+    "transfers": [
+      {
+        "id": "local-7",
+        "operationId": "op-local-7",
+        "displayName": "example.bin",
+        "isClipboard": false,
+        "direction": "INBOUND",
+        "bytesTransferred": 4294967313,
+        "totalBytes": 4294967313,
+        "phase": "COMPLETED",
+        "canCancel": false,
+        "reason": "NONE"
+      }
+    ],
+    "audio": {
+      "desiredEnabled": false,
+      "actual": "OFF",
+      "canSetVolume": false,
+      "volume": 70,
+      "muted": false,
+      "reason": "NONE"
+    },
+    "platform": "WINDOWS",
+    "windows": {
+      "doNotDisturb": false,
+      "historySummaries": []
+    }
+  },
+  "android": {
+    "uiVersion": 1,
+    "revision": 7,
+    "sourceMode": "LIVE",
+    "hostConnected": true,
+    "binding": {
+      "phase": "BOUND",
+      "bindingId": "b-47",
+      "companionAssociated": true,
+      "bluetoothPaired": true,
+      "rfcommIdentityVerified": true,
+      "remainingManualAttempts": 5,
+      "protocolCompatible": true,
+      "isOverwritePending": false
+    },
+    "link": {
+      "mode": "LAN_FULL",
+      "bluetoothStandbyReady": true,
+      "pendingAckCount": 0,
+      "activeCapabilities": [
+        "NOTIFICATION_ACK",
+        "LAN_TRANSFER"
+      ]
+    },
+    "permissions": {
+      "items": []
+    },
+    "transfers": [
+      {
+        "id": "large-8",
+        "operationId": "op-large-8",
+        "displayName": "example.bin",
+        "isClipboard": false,
+        "direction": "OUTBOUND",
+        "bytesTransferred": 4294967296,
+        "totalBytes": 4294967313,
+        "phase": "IN_PROGRESS",
+        "canCancel": true,
+        "reason": "NONE"
+      }
+    ],
+    "audio": {
+      "desiredEnabled": false,
+      "actual": "OFF",
+      "canSetVolume": false,
+      "volume": 70,
+      "muted": false,
+      "reason": "NONE"
+    },
+    "platform": "ANDROID",
+    "android": {
+      "suppressWhenPhoneUnlocked": false,
+      "appFilters": []
+    }
+  },
+  "tray": {
+    "command": "SEND_CLIPBOARD"
+  },
+  "accepted": {
+    "accepted": true,
+    "operationId": "op-7",
+    "errorCode": "NONE",
+    "userMessage": "正在发送"
+  },
+  "empty": {
+    "accepted": false,
+    "errorCode": "CLIPBOARD_EMPTY",
+    "userMessage": "剪贴板为空"
+  },
+  "unsupported": {
+    "accepted": false,
+    "errorCode": "CLIPBOARD_UNSUPPORTED_FORMAT",
+    "userMessage": "当前剪贴板格式不支持"
+  },
+  "disconnected": {
+    "accepted": false,
+    "errorCode": "LINK_UNAVAILABLE",
+    "userMessage": "设备未连接"
+  },
+  "bluetoothOverLimit": {
+    "accepted": false,
+    "errorCode": "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+    "userMessage": "本次发送超过 5 MiB，需局域网连接"
+  },
+  "sendBatch": {
+    "command": "SEND_FILES",
+    "sourceRefs": [
+      "content://example.files/a",
+      "content://example.files/b"
+    ]
+  },
+  "bluetoothWindows": {
+    "uiVersion": 1,
+    "revision": 8,
+    "sourceMode": "LIVE",
+    "hostConnected": true,
+    "binding": {
+      "phase": "BOUND",
+      "bindingId": "b-47",
+      "companionAssociated": true,
+      "bluetoothPaired": true,
+      "rfcommIdentityVerified": true,
+      "remainingManualAttempts": 5,
+      "protocolCompatible": true,
+      "isOverwritePending": false
+    },
+    "link": {
+      "mode": "BLUETOOTH_ONLY",
+      "bluetoothStandbyReady": false,
+      "pendingAckCount": 0,
+      "activeCapabilities": [
+        "NOTIFICATION_ACK",
+        "RFCOMM_SMALL_TRANSFER"
+      ]
+    },
+    "permissions": {
+      "items": []
+    },
+    "transfers": [
+      {
+        "id": "file-1",
+        "operationId": "op-lan",
+        "displayName": "example.bin",
+        "isClipboard": false,
+        "direction": "OUTBOUND",
+        "bytesTransferred": 5242880,
+        "totalBytes": 5242881,
+        "phase": "PAUSED_BLUETOOTH_ONLY",
+        "canCancel": true,
+        "reason": "LAN_REQUIRED"
+      },
+      {
+        "id": "clip-2",
+        "operationId": "op-bt",
+        "displayName": "图片",
+        "isClipboard": true,
+        "direction": "OUTBOUND",
+        "bytesTransferred": 5242880,
+        "totalBytes": 5242880,
+        "phase": "COMPLETED",
+        "canCancel": false,
+        "reason": "NONE"
+      }
+    ],
+    "audio": {
+      "desiredEnabled": false,
+      "actual": "OFF",
+      "canSetVolume": false,
+      "volume": 70,
+      "muted": false,
+      "reason": "NONE"
+    },
+    "platform": "WINDOWS",
+    "windows": {
+      "doNotDisturb": false,
+      "historySummaries": []
+    }
+  },
+  "bluetoothAndroid": {
+    "uiVersion": 1,
+    "revision": 9,
+    "sourceMode": "LIVE",
+    "hostConnected": true,
+    "binding": {
+      "phase": "BOUND",
+      "bindingId": "b-47",
+      "companionAssociated": true,
+      "bluetoothPaired": true,
+      "rfcommIdentityVerified": true,
+      "remainingManualAttempts": 5,
+      "protocolCompatible": true,
+      "isOverwritePending": false
+    },
+    "link": {
+      "mode": "BLUETOOTH_ONLY",
+      "bluetoothStandbyReady": false,
+      "pendingAckCount": 0,
+      "activeCapabilities": [
+        "NOTIFICATION_ACK",
+        "RFCOMM_SMALL_TRANSFER"
+      ]
+    },
+    "permissions": {
+      "items": []
+    },
+    "transfers": [
+      {
+        "id": "file-3",
+        "operationId": "op-unknown",
+        "displayName": "example-stream.bin",
+        "isClipboard": false,
+        "direction": "OUTBOUND",
+        "bytesTransferred": 0,
+        "totalBytes": null,
+        "phase": "FAILED",
+        "canCancel": false,
+        "reason": "BLUETOOTH_SIZE_LIMIT_EXCEEDED"
+      }
+    ],
+    "audio": {
+      "desiredEnabled": false,
+      "actual": "OFF",
+      "canSetVolume": false,
+      "volume": 70,
+      "muted": false,
+      "reason": "NONE"
+    },
+    "platform": "ANDROID",
+    "android": {
+      "suppressWhenPhoneUnlocked": false,
+      "appFilters": []
+    }
+  },
+  "liveQrWindow": {
+    "uiVersion": 1,
+    "revision": 1,
+    "platform": "WINDOWS",
+    "sourceMode": "LIVE",
+    "hostConnected": true,
+    "binding": {
+      "phase": "PAIRING_QR",
+      "companionAssociated": false,
+      "bluetoothPaired": false,
+      "rfcommIdentityVerified": false,
+      "remainingManualAttempts": 5,
+      "protocolCompatible": true,
+      "isOverwritePending": false,
+      "activeSessionId": "01000000-0000-4000-8000-000000000001",
+      "qrPayload": "phonebridge:pair:v1:eyJ2IjoxLCJzZXNzaW9uSWQiOiIwMTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJsYW5DYW5kaWRhdGVzIjpbIjE5Mi4wLjIuMTA6NDgyMzEiXSwicGNQaW4iOiIxODlhYmFiNDRiMmEzOTc1MDZjZDMwMWZkM2YzOGUwMDZlOTA0NDNlZDg2ZjdjY2EyZGJiZGY1NjNlMzY3MDVkIiwiY3JlZGVudGlhbCI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHhBUkVoTVVGUllYR0JrYUd4d2RIaDgiLCJleHBpcmVzQXQiOjE4MDAwMDAxMjB9",
+      "lanCandidates": [
+        "192.0.2.10:48231"
+      ],
+      "expiresInSeconds": 90
+    },
+    "link": {
+      "mode": "DISCONNECTED",
+      "bluetoothStandbyReady": false,
+      "pendingAckCount": 0
+    },
+    "permissions": {
+      "items": []
+    },
+    "transfers": [],
+    "windows": {
+      "doNotDisturb": false,
+      "historySummaries": []
+    },
+    "audio": {
+      "desiredEnabled": false,
+      "actual": "OFF",
+      "canSetVolume": false,
+      "volume": 0,
+      "muted": false,
+      "reason": "NONE"
+    }
+  },
+  "liveManualWindow": {
+    "uiVersion": 1,
+    "revision": 1,
+    "platform": "WINDOWS",
+    "sourceMode": "LIVE",
+    "hostConnected": true,
+    "binding": {
+      "phase": "PAIRING_MANUAL",
+      "companionAssociated": false,
+      "bluetoothPaired": false,
+      "rfcommIdentityVerified": false,
+      "remainingManualAttempts": 5,
+      "protocolCompatible": true,
+      "isOverwritePending": false,
+      "activeSessionId": "0a000000-0000-4000-8000-00000000000a",
+      "manualPairingCode": "00123456",
+      "lanCandidates": [
+        "192.0.2.10:48231"
+      ],
+      "expiresInSeconds": 60
+    },
+    "link": {
+      "mode": "DISCONNECTED",
+      "bluetoothStandbyReady": false,
+      "pendingAckCount": 0
+    },
+    "permissions": {
+      "items": []
+    },
+    "transfers": [],
+    "windows": {
+      "doNotDisturb": false,
+      "historySummaries": []
+    },
+    "audio": {
+      "desiredEnabled": false,
+      "actual": "OFF",
+      "canSetVolume": false,
+      "volume": 0,
+      "muted": false,
+      "reason": "NONE"
+    }
+  },
+  "livePendingCommit": {
+    "uiVersion": 1,
+    "revision": 1,
+    "platform": "WINDOWS",
+    "sourceMode": "LIVE",
+    "hostConnected": true,
+    "binding": {
+      "phase": "PENDING_COMMIT",
+      "companionAssociated": false,
+      "bluetoothPaired": false,
+      "rfcommIdentityVerified": false,
+      "remainingManualAttempts": 5,
+      "protocolCompatible": true,
+      "isOverwritePending": false
+    },
+    "link": {
+      "mode": "DISCONNECTED",
+      "bluetoothStandbyReady": false,
+      "pendingAckCount": 0
+    },
+    "permissions": {
+      "items": []
+    },
+    "transfers": [],
+    "windows": {
+      "doNotDisturb": false,
+      "historySummaries": []
+    },
+    "audio": {
+      "desiredEnabled": false,
+      "actual": "OFF",
+      "canSetVolume": false,
+      "volume": 0,
+      "muted": false,
+      "reason": "NONE"
+    }
+  },
+  "confirmReplacement": {
+    "command": "START_QR_PAIRING",
+    "overwriteExisting": true
+  },
+  "submitScannedQr": {
+    "command": "SUBMIT_QR_PAIRING",
+    "qrPayload": "phonebridge:pair:v1:eyJ2IjoxLCJzZXNzaW9uSWQiOiIwMTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJsYW5DYW5kaWRhdGVzIjpbIjE5Mi4wLjIuMTA6NDgyMzEiXSwicGNQaW4iOiIxODlhYmFiNDRiMmEzOTc1MDZjZDMwMWZkM2YzOGUwMDZlOTA0NDNlZDg2ZjdjY2EyZGJiZGY1NjNlMzY3MDVkIiwiY3JlZGVudGlhbCI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHhBUkVoTVVGUllYR0JrYUd4d2RIaDgiLCJleHBpcmVzQXQiOjE4MDAwMDAxMjB9"
+  },
+  "submitEightDigits": {
+    "command": "SUBMIT_MANUAL_PAIRING",
+    "address": "192.0.2.10:48231",
+    "eightDigitCode": "00123456"
+  },
+  "openListener": {
+    "command": "OPEN_PERMISSION_ENTRY",
+    "key": "NOTIFICATION_ACCESS"
+  },
+  "filterSource": {
+    "command": "SET_APP_FILTER",
+    "packageName": "example.messages",
+    "enabled": false
+  },
+  "copyCurrentCard": {
+    "command": "COPY_OTP",
+    "messageId": "01000000-0000-4000-8000-000000000001"
+  },
+  "expiredCard": {
+    "accepted": false,
+    "errorCode": "CARD_EXPIRED",
+    "userMessage": "卡片已关闭或过期"
+  },
+  "lockedWindow": {
+    "accepted": false,
+    "errorCode": "PAIRING_ATTEMPTS_EXCEEDED",
+    "userMessage": "错误次数已用完，请重新打开配对窗口"
+  },
+  "disconnectedTransfer": {
+    "uiVersion": 1,
+    "revision": 8,
+    "sourceMode": "LIVE",
+    "hostConnected": true,
+    "binding": {
+      "phase": "BOUND",
+      "bindingId": "b-47",
+      "companionAssociated": true,
+      "bluetoothPaired": true,
+      "rfcommIdentityVerified": true,
+      "remainingManualAttempts": 5,
+      "protocolCompatible": true,
+      "isOverwritePending": false
+    },
+    "link": {
+      "mode": "DISCONNECTED",
+      "bluetoothStandbyReady": false,
+      "pendingAckCount": 0,
+      "activeCapabilities": []
+    },
+    "permissions": {
+      "items": []
+    },
+    "transfers": [
+      {
+        "id": "large-8",
+        "operationId": "op-large-8",
+        "displayName": "example.bin",
+        "isClipboard": false,
+        "direction": "OUTBOUND",
+        "bytesTransferred": 4294967296,
+        "totalBytes": 4294967313,
+        "phase": "PAUSED_DISCONNECTED",
+        "canCancel": true,
+        "reason": "LINK_UNAVAILABLE"
+      }
+    ],
+    "audio": {
+      "desiredEnabled": false,
+      "actual": "OFF",
+      "canSetVolume": false,
+      "volume": 70,
+      "muted": false,
+      "reason": "NONE"
+    },
+    "platform": "ANDROID",
+    "android": {
+      "suppressWhenPhoneUnlocked": false,
+      "appFilters": []
+    }
+  },
+  "renamePhone": {"command":"RENAME_PHONE","bindingId":"binding-demo","alias":"工作手机"},
+  "resetPhone": {"command":"RESET_PHONE_NAME"},
+  "chooseReceiveDirectory": {"command":"CHOOSE_RECEIVE_DIRECTORY"},
+  "resetReceiveDirectory": {"command":"RESET_RECEIVE_DIRECTORY"},
+  "openReceiveDirectory": {"command":"OPEN_RECEIVE_DIRECTORY"},
+  "androidOpenReceipt": {"command":"OPEN_RECEIVED_FILE","transferId":"android-local-3"},
+  "androidOpenLocation": {"command":"OPEN_RECEIVED_FOLDER","transferId":"android-local-3"},
+  "openFile": {
+    "command": "OPEN_RECEIVED_FILE",
+    "transferId": "local-7"
+  },
+  "openFolder": {
+    "command": "OPEN_RECEIVED_FOLDER",
+    "transferId": "local-7"
+  },
+  "cancelFile": {
+    "command": "CANCEL_TRANSFER",
+    "transferId": "large-8"
+  },
+  "deleteTransferRecord": {
+    "command": "DELETE_TRANSFER_RECORD",
+    "transferId": "local-7"
+  },
+  "directReady": {
+    "uiVersion": 1,
+    "revision": 7,
+    "sourceMode": "LIVE",
+    "hostConnected": true,
+    "binding": {
+      "phase": "BOUND",
+      "bindingId": "b-47",
+      "companionAssociated": true,
+      "bluetoothPaired": true,
+      "rfcommIdentityVerified": true,
+      "remainingManualAttempts": 5,
+      "protocolCompatible": true,
+      "isOverwritePending": false
+    },
+    "link": {
+      "mode": "LAN_FULL",
+      "bluetoothStandbyReady": true,
+      "pendingAckCount": 0,
+      "activeCapabilities": [
+        "NOTIFICATION_ACK",
+        "LAN_TRANSFER"
+      ],
+      "direct": {
+        "supported": true,
+        "phase": "READY",
+        "errorCode": "NONE"
+      }
+    },
+    "permissions": {
+      "items": []
+    },
+    "transfers": [
+      {
+        "id": "local-7",
+        "operationId": "op-local-7",
+        "displayName": "example.bin",
+        "isClipboard": false,
+        "direction": "INBOUND",
+        "bytesTransferred": 4294967313,
+        "totalBytes": 4294967313,
+        "phase": "COMPLETED",
+        "canCancel": false,
+        "reason": "NONE"
+      }
+    ],
+    "audio": {
+      "desiredEnabled": false,
+      "actual": "OFF",
+      "canSetVolume": false,
+      "volume": 70,
+      "muted": false,
+      "reason": "NONE"
+    },
+    "platform": "WINDOWS",
+    "windows": {
+      "doNotDisturb": false,
+      "historySummaries": []
+    }
+  },
+  "directDeclined": {
+    "uiVersion": 1,
+    "revision": 7,
+    "sourceMode": "LIVE",
+    "hostConnected": true,
+    "binding": {
+      "phase": "BOUND",
+      "bindingId": "b-47",
+      "companionAssociated": true,
+      "bluetoothPaired": true,
+      "rfcommIdentityVerified": true,
+      "remainingManualAttempts": 5,
+      "protocolCompatible": true,
+      "isOverwritePending": false
+    },
+    "link": {
+      "mode": "BLUETOOTH_ONLY",
+      "bluetoothStandbyReady": true,
+      "pendingAckCount": 0,
+      "activeCapabilities": [
+        "NOTIFICATION_ACK",
+        "RFCOMM_SMALL_TRANSFER",
+        "WIFI_DIRECT_BOOTSTRAP"
+      ],
+      "direct": {
+        "supported": true,
+        "phase": "FAILED",
+        "errorCode": "DIRECT_JOIN_DECLINED"
+      }
+    },
+    "permissions": {
+      "items": []
+    },
+    "transfers": [
+      {
+        "id": "local-7",
+        "operationId": "op-local-7",
+        "displayName": "example.bin",
+        "isClipboard": false,
+        "direction": "INBOUND",
+        "bytesTransferred": 4294967313,
+        "totalBytes": 4294967313,
+        "phase": "COMPLETED",
+        "canCancel": false,
+        "reason": "NONE"
+      }
+    ],
+    "audio": {
+      "desiredEnabled": false,
+      "actual": "OFF",
+      "canSetVolume": false,
+      "volume": 70,
+      "muted": false,
+      "reason": "NONE"
+    },
+    "platform": "WINDOWS",
+    "windows": {
+      "doNotDisturb": false,
+      "historySummaries": []
+    }
+  },
+  "directStart": {
+    "command": "SET_WIFI_DIRECT_ENABLED",
+    "enabled": true
+  },
+  "directStop": {
+    "command": "SET_WIFI_DIRECT_ENABLED",
+    "enabled": false
+  },
+  "directNoAdapter": {
+    "accepted": false,
+    "errorCode": "DIRECT_NO_ADAPTER",
+    "userMessage": "电脑没有可用的无线网卡。"
+  },
+  "selectBluetooth": {
+    "command": "SELECT_PAIRING_BLUETOOTH_DEVICE"
+  },
+  "bluetoothManual": {
+    "command": "SUBMIT_MANUAL_PAIRING",
+    "eightDigitCode": "01234567",
+    "bluetoothDeviceRef": "local-selection-1"
+  },
+  "lanManual": {
+    "command": "SUBMIT_MANUAL_PAIRING",
+    "eightDigitCode": "01234567",
+    "address": "192.0.2.1:1234"
+  },
+  "bluetoothQr": {
+    "command": "SUBMIT_QR_PAIRING",
+    "qrPayload": "phonebridge:pair:v1:eyJ2IjoxLCJzZXNzaW9uSWQiOiIwMTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJsYW5DYW5kaWRhdGVzIjpbXSwicGNQaW4iOiIxODlhYmFiNDRiMmEzOTc1MDZjZDMwMWZkM2YzOGUwMDZlOTA0NDNlZDg2ZjdjY2EyZGJiZGY1NjNlMzY3MDVkIiwiY3JlZGVudGlhbCI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHhBUkVoTVVGUllYR0JrYUd4d2RIaDgiLCJleHBpcmVzQXQiOjE4MDAwMDAxMjAsImJsdWV0b290aE5hbWUiOiLmvJTnpLrnlLXohJEifQ",
+    "bluetoothDeviceRef": "local-selection-1"
+  },
+  "smsSettings": {
+    "command": "OPEN_PERMISSION_ENTRY",
+    "key": "SMS"
+  },
+  "ALL_ON": {
+    "command": "SET_APP_FILTERS_BATCH",
+    "preset": "ALL_ON"
+  },
+  "ALL_OFF": {
+    "command": "SET_APP_FILTERS_BATCH",
+    "preset": "ALL_OFF"
+  },
+  "COMMON_ONLY": {
+    "command": "SET_APP_FILTERS_BATCH",
+    "preset": "COMMON_ONLY"
+  },
+  "connectionEnable": {
+    "command": "SET_CONNECTION_ENABLED",
+    "enabled": true
+  },
+  "connectionDisable": {
+    "command": "SET_CONNECTION_ENABLED",
+    "enabled": false
+  }
+}

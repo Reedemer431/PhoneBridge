@@ -1,0 +1,117 @@
+<UserControl x:Class="PhoneBridge.Desktop.Controls.AnimatedFolderIcon"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="84"
+             Height="68"
+             ClipToBounds="False">
+    <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Width="64" Height="52" ClipToBounds="False">
+        <!-- Folder Back Plate & Top-Left Tab -->
+        <Grid VerticalAlignment="Bottom" Width="58" Height="44">
+            <Border Width="22"
+                    Height="8"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top"
+                    Background="{DynamicResource FolderBackBrush}"
+                    CornerRadius="4,4,0,0" />
+            <Border Margin="0,5,0,0"
+                    Background="{DynamicResource FolderBackBrush}"
+                    CornerRadius="0,7,7,7" />
+        </Grid>
+
+        <!-- 3 Official React Bits Paper Sheets (paper-1 left -15deg, paper-2 right +15deg, paper-3 center) -->
+        <Border x:Name="Paper1"
+                Width="32"
+                Height="26"
+                CornerRadius="4"
+                Background="{DynamicResource FolderSheetBrush}"
+                BorderBrush="{DynamicResource FolderSheetBorderBrush}"
+                BorderThickness="1"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="0,0,0,10"
+                RenderTransformOrigin="0.5,0.85">
+            <Border.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="Paper1Scale" ScaleX="0.92" ScaleY="0.92" />
+                    <RotateTransform x:Name="Paper1Rotate" Angle="0" />
+                    <TranslateTransform x:Name="Paper1Translate" X="0" Y="0" />
+                </TransformGroup>
+            </Border.RenderTransform>
+            <StackPanel Margin="5,5,5,0">
+                <Border Height="2" Width="14" HorizontalAlignment="Left" Background="{DynamicResource FolderSheetBorderBrush}" CornerRadius="1" />
+                <Border Height="2" Width="18" HorizontalAlignment="Left" Margin="0,3,0,0" Background="{DynamicResource FolderSheetBorderBrush}" CornerRadius="1" Opacity="0.7" />
+            </StackPanel>
+        </Border>
+
+        <Border x:Name="Paper2"
+                Width="32"
+                Height="26"
+                CornerRadius="4"
+                Background="{DynamicResource FolderSheetBrush}"
+                BorderBrush="{DynamicResource FolderSheetBorderBrush}"
+                BorderThickness="1"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="0,0,0,10"
+                RenderTransformOrigin="0.5,0.85">
+            <Border.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="Paper2Scale" ScaleX="0.95" ScaleY="0.95" />
+                    <RotateTransform x:Name="Paper2Rotate" Angle="0" />
+                    <TranslateTransform x:Name="Paper2Translate" X="0" Y="0" />
+                </TransformGroup>
+            </Border.RenderTransform>
+            <StackPanel Margin="5,5,5,0">
+                <Border Height="2" Width="16" HorizontalAlignment="Left" Background="{DynamicResource FolderSheetBorderBrush}" CornerRadius="1" />
+                <Border Height="2" Width="12" HorizontalAlignment="Left" Margin="0,3,0,0" Background="{DynamicResource FolderSheetBorderBrush}" CornerRadius="1" Opacity="0.7" />
+            </StackPanel>
+        </Border>
+
+        <Border x:Name="Paper3"
+                Width="34"
+                Height="28"
+                CornerRadius="4"
+                Background="{DynamicResource FolderSheetBrush}"
+                BorderBrush="{DynamicResource FolderSheetBorderBrush}"
+                BorderThickness="1"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="0,0,0,10"
+                RenderTransformOrigin="0.5,0.85">
+            <Border.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="Paper3Scale" ScaleX="1.0" ScaleY="1.0" />
+                    <RotateTransform x:Name="Paper3Rotate" Angle="0" />
+                    <TranslateTransform x:Name="Paper3Translate" X="0" Y="0" />
+                </TransformGroup>
+            </Border.RenderTransform>
+            <StackPanel Margin="5,5,5,0">
+                <Border Height="2" Width="16" HorizontalAlignment="Left" Background="{DynamicResource AccentMicroBrush}" CornerRadius="1" Opacity="0.75" />
+                <Border Height="2" Width="20" HorizontalAlignment="Left" Margin="0,3,0,0" Background="{DynamicResource FolderSheetBorderBrush}" CornerRadius="1" />
+                <Border Height="2" Width="13" HorizontalAlignment="Left" Margin="0,3,0,0" Background="{DynamicResource FolderSheetBorderBrush}" CornerRadius="1" Opacity="0.7" />
+            </StackPanel>
+        </Border>
+
+        <!-- Folder Front Flap (pivots from bottom edge with perspective skew + vertical compression) -->
+        <Border x:Name="FolderFront"
+                Width="58"
+                Height="35"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Background="{DynamicResource FolderFrontBrush}"
+                BorderBrush="{DynamicResource AccentSurfaceBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="5,5,7,7"
+                RenderTransformOrigin="0.5,1.0">
+            <Border.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="FrontScale" ScaleX="1" ScaleY="1" />
+                    <SkewTransform x:Name="FrontSkew" AngleX="0" AngleY="0" />
+                </TransformGroup>
+            </Border.RenderTransform>
+            <Grid>
+                <Rectangle Height="1" VerticalAlignment="Top" Fill="{DynamicResource SpecularTopEdgeBrush}" Margin="4,0" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

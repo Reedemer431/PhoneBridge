@@ -1,0 +1,294 @@
+{
+  "dataFrames": [
+    {
+      "path": "RFCOMM",
+      "rawBytes": 1,
+      "prefixAndKindHex": "0000001a02",
+      "allowed": true
+    },
+    {
+      "path": "RFCOMM",
+      "rawBytes": 8192,
+      "prefixAndKindHex": "0000201902",
+      "allowed": true
+    },
+    {
+      "path": "RFCOMM",
+      "rawBytes": 8193,
+      "prefixAndKindHex": "0000201a02",
+      "allowed": false
+    },
+    {
+      "path": "LAN_DATA",
+      "rawBytes": 262144,
+      "prefixAndKindHex": "0004001902",
+      "allowed": true
+    },
+    {
+      "path": "LAN_DATA",
+      "rawBytes": 262145,
+      "prefixAndKindHex": "0004001a02",
+      "allowed": false
+    },
+    {
+      "path": "LAN_CONTROL",
+      "rawBytes": 1,
+      "prefixAndKindHex": "0000001a02",
+      "allowed": false
+    }
+  ],
+  "operations": [
+    {
+      "name": "utf8-text",
+      "sourceLengths": [
+        5242879
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 1
+    },
+    {
+      "name": "png",
+      "sourceLengths": [
+        5242880
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 1
+    },
+    {
+      "name": "png-over",
+      "sourceLengths": [
+        5242881
+      ],
+      "expected": "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+      "expectedOffers": 0
+    },
+    {
+      "name": "two-files",
+      "sourceLengths": [
+        3145728,
+        2097152
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 2
+    },
+    {
+      "name": "two-files-over",
+      "sourceLengths": [
+        3145728,
+        2097153
+      ],
+      "expected": "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+      "expectedOffers": 0
+    },
+    {
+      "name": "unknown-stream-after-file",
+      "sourceLengths": [
+        5242879,
+        null
+      ],
+      "observedLengths": [
+        5242879,
+        2
+      ],
+      "expected": "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+      "expectedOffers": 0
+    },
+    {
+      "name": "file-5242879",
+      "sourceLengths": [
+        5242879
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 1
+    },
+    {
+      "name": "file-5242880",
+      "sourceLengths": [
+        5242880
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 1
+    },
+    {
+      "name": "file-5242881",
+      "sourceLengths": [
+        5242881
+      ],
+      "expected": "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+      "expectedOffers": 0
+    },
+    {
+      "name": "multi-5242879",
+      "sourceLengths": [
+        5242872,
+        7
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 2
+    },
+    {
+      "name": "multi-5242880",
+      "sourceLengths": [
+        5242873,
+        7
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 2
+    },
+    {
+      "name": "multi-5242881",
+      "sourceLengths": [
+        5242874,
+        7
+      ],
+      "expected": "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+      "expectedOffers": 0
+    },
+    {
+      "name": "unknown-5242879",
+      "sourceLengths": [
+        null
+      ],
+      "expected": "ACCEPT",
+      "observedLengths": [
+        5242879
+      ],
+      "expectedOffers": 1
+    },
+    {
+      "name": "unknown-5242880",
+      "sourceLengths": [
+        null
+      ],
+      "expected": "ACCEPT",
+      "observedLengths": [
+        5242880
+      ],
+      "expectedOffers": 1
+    },
+    {
+      "name": "unknown-5242881",
+      "sourceLengths": [
+        null
+      ],
+      "expected": "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+      "observedLengths": [
+        5242881
+      ],
+      "expectedOffers": 0
+    },
+    {
+      "name": "mixed-5242879",
+      "sourceLengths": [
+        null,
+        5242876
+      ],
+      "expected": "ACCEPT",
+      "observedLengths": [
+        3,
+        5242876
+      ],
+      "expectedOffers": 2
+    },
+    {
+      "name": "mixed-5242880",
+      "sourceLengths": [
+        null,
+        5242877
+      ],
+      "expected": "ACCEPT",
+      "observedLengths": [
+        3,
+        5242877
+      ],
+      "expectedOffers": 2
+    },
+    {
+      "name": "mixed-5242881",
+      "sourceLengths": [
+        null,
+        5242878
+      ],
+      "expected": "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+      "observedLengths": [
+        3,
+        5242878
+      ],
+      "expectedOffers": 0
+    },
+    {
+      "name": "utf8-5242879",
+      "sourceLengths": [
+        5242879
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 1
+    },
+    {
+      "name": "utf8-5242880",
+      "sourceLengths": [
+        5242880
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 1
+    },
+    {
+      "name": "utf8-5242881",
+      "sourceLengths": [
+        5242881
+      ],
+      "expected": "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+      "expectedOffers": 0
+    },
+    {
+      "name": "png-5242879",
+      "sourceLengths": [
+        5242879
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 1
+    },
+    {
+      "name": "png-5242880",
+      "sourceLengths": [
+        5242880
+      ],
+      "expected": "ACCEPT",
+      "expectedOffers": 1
+    },
+    {
+      "name": "png-5242881",
+      "sourceLengths": [
+        5242881
+      ],
+      "expected": "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+      "expectedOffers": 0
+    }
+  ],
+  "fallback": [
+    {
+      "originalBytes": 5242881,
+      "acknowledgedBytes": 5242880,
+      "negotiated": true,
+      "allowBluetooth": false
+    },
+    {
+      "originalBytes": null,
+      "acknowledgedBytes": 5242879,
+      "negotiated": true,
+      "allowBluetooth": false
+    },
+    {
+      "originalBytes": 5242880,
+      "acknowledgedBytes": 0,
+      "negotiated": true,
+      "allowBluetooth": true
+    },
+    {
+      "originalBytes": 5242879,
+      "acknowledgedBytes": 0,
+      "negotiated": false,
+      "allowBluetooth": false
+    }
+  ]
+}

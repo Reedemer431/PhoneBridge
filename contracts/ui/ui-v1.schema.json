@@ -1,0 +1,476 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PhoneBridge UI v1",
+  "oneOf": [{"$ref": "#/$defs/snapshot"},{"$ref": "#/$defs/command"},{"$ref": "#/$defs/result"}],
+  "$defs": {
+    "error": {
+      "enum": [
+        "NONE",
+        "LAN_REQUIRED",
+        "BLUETOOTH_SIZE_LIMIT_EXCEEDED",
+        "CLIPBOARD_EMPTY",
+        "CLIPBOARD_UNSUPPORTED_FORMAT",
+        "CLIPBOARD_BUSY",
+        "PERMISSION_REQUIRED",
+        "NO_SPACE",
+        "HASH_MISMATCH",
+        "SOURCE_CHANGED",
+        "SOURCE_RESELECT_REQUIRED",
+        "CANCELED",
+        "AUDIO_SESSION_UNAVAILABLE",
+        "HOST_NOT_CONNECTED",
+        "PROTOCOL_VERSION_INCOMPATIBLE",
+        "INVALID_PAIRING_CODE",
+        "PAIRING_ATTEMPTS_EXCEEDED",
+        "DEVICE_UNBOUND",
+        "CARD_EXPIRED",
+        "INVALID_ARGUMENT",
+        "SESSION_MISMATCH",
+        "INVALID_FRAME",
+        "QUEUE_FULL",
+        "LINK_UNAVAILABLE",
+        "PLATFORM_ERROR",
+        "DIRECT_NO_ADAPTER", "DIRECT_WIFI_OFF", "DIRECT_LEGACY_UNSUPPORTED",
+        "DIRECT_JOIN_DECLINED", "DIRECT_JOIN_UNAVAILABLE", "DIRECT_INTERNET_CONFLICT", "DIRECT_EXPIRED", "DIRECT_BUSY",
+        "UNSUPPORTED_FEATURE"
+      ]
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "companionAssociated",
+        "bluetoothPaired",
+        "rfcommIdentityVerified",
+        "remainingManualAttempts",
+        "protocolCompatible",
+        "isOverwritePending"
+      ],
+      "properties": {
+        "phase": {"enum": ["UNBOUND","PAIRING_QR","PAIRING_MANUAL","PENDING_COMMIT","BOUND"]},
+        "bindingId": {"type": "string","minLength": 1},
+        "peerDeviceName": {"type": "string","description":"Display only. Prefer a local alias over verified Bluetooth name and binding-scoped cache."},
+        "localFingerprintShort": {"type": "string"},
+        "peerFingerprintShort": {"type": "string"},
+        "companionAssociated": {"type": "boolean"},
+        "bluetoothPaired": {"type": "boolean"},
+        "rfcommIdentityVerified": {"type": "boolean"},
+        "remainingManualAttempts": {"type": "integer","minimum": 0,"maximum": 5},
+        "protocolCompatible": {"type": "boolean"},
+        "isOverwritePending": {"type": "boolean"},
+        "activeSessionId": {"type": "string","minLength": 1},
+        "manualPairingCode": {"type": "string","pattern": "^[0-9]{8}$"},
+        "qrPayload": {"type": "string","minLength": 1},
+        "bluetoothPairingAvailable": {"type":"boolean"},
+        "selectedBluetoothDeviceRef": {"type":"string","minLength":1},
+        "selectedBluetoothDeviceName": {"type":"string","minLength":1},
+        "lanCandidates": {"type": "array","items": {"type": "string","minLength": 1}},
+        "expiresInSeconds": {"type": "integer","minimum": 0}
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode","bluetoothStandbyReady","pendingAckCount"],
+      "allOf": [
+        {"if":{"required":["direct"],"properties":{"direct":{"properties":{"phase":{"const":"READY"}}}}},
+         "then":{"required":["activeCapabilities"],"not":{"required":["peerAddress"]},"properties":{"mode":{"const":"LAN_FULL"},"activeCapabilities":{"contains":{"const":"LAN_TRANSFER"}}}}}
+      ],
+      "properties": {
+        "mode": {"enum": ["DISCONNECTED","BLUETOOTH_ONLY","LAN_FULL"]},
+        "direct": {
+          "type": "object", "additionalProperties": false,
+          "required": ["supported","phase","errorCode"],
+          "properties": {
+            "supported": {"type": "boolean"},
+            "phase": {"enum": ["OFF","NEGOTIATING","JOINING","AUTHENTICATING","READY","FAILED"]},
+            "errorCode": {"enum": ["NONE","DIRECT_NO_ADAPTER","DIRECT_WIFI_OFF","DIRECT_LEGACY_UNSUPPORTED","DIRECT_JOIN_DECLINED","DIRECT_JOIN_UNAVAILABLE","DIRECT_INTERNET_CONFLICT","DIRECT_EXPIRED","DIRECT_BUSY","PERMISSION_REQUIRED","SESSION_MISMATCH","LINK_UNAVAILABLE","UNSUPPORTED_FEATURE","PLATFORM_ERROR"]}
+          },
+          "allOf": [
+            {"if":{"properties":{"phase":{"const":"FAILED"}}},"then":{"properties":{"errorCode":{"not":{"const":"NONE"}}}},"else":{"properties":{"errorCode":{"const":"NONE"}}}},
+            {"if":{"properties":{"supported":{"const":false}}},"then":{"properties":{"phase":{"enum":["OFF","FAILED"]}}}}
+          ]
+        },
+        "activeCapabilities": {"type": "array","uniqueItems": true,"items": {"type": "string","minLength": 1}},
+        "bluetoothStandbyReady": {"type": "boolean"},
+        "manuallyDisconnected": {"type": "boolean"},
+        "peerAddress": {"type": "string","minLength": 1},
+        "senderEpoch": {"type": "string","pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"},
+        "receiverEpoch": {"type": "string","pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"},
+        "rttMs": {"type": "integer","minimum": 0},
+        "pendingAckCount": {"type": "integer","minimum": 0},
+        "sentFrameCount": {"type": "integer","minimum": 0},
+        "ackedCount": {"type": "integer","minimum": 0},
+        "resentCount": {"type": "integer","minimum": 0},
+        "receivedFrameCount": {"type": "integer","minimum": 0},
+        "displayedNotificationCount": {"type": "integer","minimum": 0},
+        "deduplicatedCount": {"type": "integer","minimum": 0}
+      }
+    },
+    "permission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key","granted","severity","canOpenSystemEntry"],
+            "properties": {
+              "key": {
+                "enum": [
+                  "NOTIFICATION_ACCESS",
+                  "LOCAL_NETWORK",
+                  "BLUETOOTH_NEARBY",
+                  "FOREGROUND_NOTIFICATION",
+                  "BATTERY_OPTIMIZATION",
+                  "SMS",
+                  "CAMERA",
+                  "WINDOWS_BLUETOOTH"
+                ]
+              },
+              "granted": {"type": "boolean"},
+              "severity": {"enum": ["OK","DEGRADED","BLOCKED"]},
+              "canOpenSystemEntry": {"type": "boolean"}
+            }
+          }
+        },
+        "otpVisibility": {"enum": ["TIMELY","PLATFORM_REDACTED","DELAYED","RESTRICTED"]}
+      }
+    },
+    "transfer": {
+      "type": "object",
+      "additionalProperties": false,
+      "if": {"properties": {"phase": {"const": "PAUSED_BLUETOOTH_ONLY"}}},
+      "then": {"properties": {"reason": {"const": "LAN_REQUIRED"}}},
+      "allOf": [{"if": {"properties": {"phase": {"const": "PAUSED_DISCONNECTED"}}},"then": {"properties": {"reason": {"const": "LINK_UNAVAILABLE"}}}}],
+      "required": [
+        "id",
+        "operationId",
+        "displayName",
+        "isClipboard",
+        "direction",
+        "bytesTransferred",
+        "totalBytes",
+        "phase",
+        "canCancel",
+        "reason"
+      ],
+      "properties": {
+        "id": {"type": "string","minLength": 1},
+        "operationId": {"type": "string","minLength": 1},
+        "displayName": {"type": "string","minLength": 1},
+        "isClipboard": {"type": "boolean"},
+        "direction": {"enum": ["INBOUND","OUTBOUND"]},
+        "bytesTransferred": {"type": "integer","minimum": 0,"maximum": 18446744073709551615},
+        "totalBytes": {"type": ["integer","null"],"minimum": 0,"maximum": 18446744073709551615},
+        "phase": {
+          "enum": ["QUEUED","IN_PROGRESS","PAUSED_BLUETOOTH_ONLY","PAUSED_DISCONNECTED","COMPLETED","FAILED","CANCELED"]
+        },
+        "canCancel": {"type": "boolean"},
+        "reason": {"$ref": "#/$defs/error"}
+      }
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["desiredEnabled","actual","canSetVolume","volume","muted","reason"],
+      "properties": {
+        "desiredEnabled": {"type": "boolean"},
+        "actual": {"enum": ["OFF","WAITING_FOR_DEVICE","OPENING","PLAYING_READY","ERROR"]},
+        "canSetVolume": {"type": "boolean"},
+        "volume": {"type": "integer","minimum": 0,"maximum": 100},
+        "muted": {"type": "boolean"},
+        "reason": {"$ref": "#/$defs/error"},
+        "outputDeviceName": {"type": "string","minLength": 1}
+      }
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["receivedAt","appName","redactedSummary"],
+      "properties": {
+        "receivedAt": {"type": "string","minLength": 1},
+        "appName": {"type": "string","minLength": 1},
+        "iconRef": {"type": "string","minLength": 1},
+        "sender": {"type": "string"},
+        "redactedSummary": {"type": "string"}
+      }
+    },
+    "windows": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["doNotDisturb","historySummaries"],
+      "properties": {
+        "doNotDisturb": {"type": "boolean"},
+        "historySummaries": {"type": "array","items": {"$ref": "#/$defs/history"},"maxItems": 40}
+      }
+    },
+    "android": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suppressWhenPhoneUnlocked","appFilters"],
+      "properties": {
+        "suppressWhenPhoneUnlocked": {"type": "boolean"},
+        "appFilters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["packageName","displayName","hasLauncherIcon","enabled"],
+            "properties": {
+              "packageName": {"type": "string","minLength": 1},
+              "displayName": {"type": "string","minLength": 1},
+              "hasLauncherIcon": {"type": "boolean"},
+              "enabled": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uiVersion",
+        "revision",
+        "platform",
+        "sourceMode",
+        "hostConnected",
+        "binding",
+        "link",
+        "permissions",
+        "transfers"
+      ],
+      "properties": {
+        "uiVersion": {"const": 1},
+        "revision": {"type": "integer","minimum": 0},
+        "platform": {"enum": ["WINDOWS","ANDROID"]},
+        "sourceMode": {"enum": ["SIMULATED","LIVE"]},
+        "hostConnected": {"type": "boolean"},
+        "binding": {"$ref": "#/$defs/binding"},
+        "link": {"$ref": "#/$defs/link"},
+        "permissions": {"$ref": "#/$defs/permission"},
+        "transfers": {"type": "array","items": {"$ref": "#/$defs/transfer"}},
+        "audio": {"$ref": "#/$defs/audio"},
+        "windows": {"$ref": "#/$defs/windows"},
+        "android": {"$ref": "#/$defs/android"}
+      },
+      "oneOf": [
+        {"properties": {"platform": {"const": "WINDOWS"}},"required": ["windows","audio"],"not": {"required": ["android"]}},
+        {"properties": {"platform": {"const": "ANDROID"}},"required": ["android"],"not": {"required": ["windows"]}}
+      ]
+    },
+    "command": {
+      "oneOf": [
+        {
+          "description": "2.1 local only. The picker is owned by the host. Never pass a path, tree URI or file contents.",
+          "type": "object","additionalProperties": false,"required":["command"],
+          "properties":{"command":{"enum":["CHOOSE_RECEIVE_DIRECTORY","RESET_RECEIVE_DIRECTORY","OPEN_RECEIVE_DIRECTORY","RESET_PHONE_NAME"]}}
+        },
+        {
+          "description": "Windows local alias for the currently confirmed phone. Recheck the captured binding before saving.",
+          "type":"object","additionalProperties":false,"required":["command","bindingId","alias"],
+          "properties":{
+            "command":{"const":"RENAME_PHONE"},
+            "bindingId":{"type":"string","minLength":1},
+            "alias":{"type":"string","minLength":1,"maxLength":32,"pattern":"^(?!.*[\\u0000-\\u001F\\u007F-\\u009F])(?=.*\\S).+$"}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["command","enabled"],
+          "properties": {"command":{"const":"SET_WIFI_DIRECT_ENABLED"},"enabled":{"type":"boolean"}}
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["command","enabled"],
+          "properties": {"command":{"const":"SET_CONNECTION_ENABLED"},"enabled":{"type":"boolean"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","overwriteExisting"],
+          "properties": {"command": {"const": "START_QR_PAIRING"},"overwriteExisting": {"type": "boolean"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","overwriteExisting"],
+          "properties": {"command": {"const": "START_MANUAL_PAIRING"},"overwriteExisting": {"type": "boolean"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","qrPayload"],
+          "properties": {"command": {"const": "SUBMIT_QR_PAIRING"},"bluetoothDeviceRef": {"type": "string","minLength": 1,"pattern":"\\S"},"qrPayload": {"type": "string","minLength": 1}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","eightDigitCode"],
+          "oneOf": [{"required":["address"]},{"required":["bluetoothDeviceRef"]}],
+          "properties": {
+            "command": {"const": "SUBMIT_MANUAL_PAIRING"},
+            "bluetoothDeviceRef": {"type": "string","minLength": 1,"pattern":"\\S"},
+            "address": {"type": "string","minLength": 1,"pattern":"\\S"},
+            "eightDigitCode": {"type": "string","maxLength":8,"pattern": "^[0-9]{8}$"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {"command": {"const": "CANCEL_PAIRING"}}
+        },
+        {
+          "type":"object","additionalProperties":false,"required":["command"],
+          "properties":{"command":{"const":"SELECT_PAIRING_BLUETOOTH_DEVICE"}}
+        },
+        {
+          "type":"object","additionalProperties":false,"required":["command","preset"],
+          "properties":{"command":{"const":"SET_APP_FILTERS_BATCH"},"preset":{"enum":["ALL_ON","ALL_OFF","COMMON_ONLY"]}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {"command": {"const": "COMPLETE_BLUETOOTH_ASSOCIATION"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {"command": {"const": "UNBIND_DEVICE"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","key"],
+          "properties": {
+            "command": {"const": "OPEN_PERMISSION_ENTRY"},
+            "key": {
+              "enum": [
+                "NOTIFICATION_ACCESS",
+                "LOCAL_NETWORK",
+                "BLUETOOTH_NEARBY",
+                "FOREGROUND_NOTIFICATION",
+                "BATTERY_OPTIMIZATION",
+                "SMS",
+                "CAMERA",
+                "WINDOWS_BLUETOOTH"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "已绑定且 LAN_FULL 或 BLUETOOTH_ONLY 时可点。蓝牙额度 5242880 字节由本次全部 sourceRefs 共享。",
+          "required": ["command","sourceRefs"],
+          "properties": {
+            "command": {"const": "SEND_FILES"},
+            "sourceRefs": {"type": "array","items": {"type": "string","minLength": 1},"minItems": 1}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "description": "已绑定且 LAN_FULL 或 BLUETOOTH_ONLY 时可点。蓝牙按最终 UTF-8 或 PNG 字节计量，单次最多 5242880 字节。",
+          "properties": {"command": {"const": "SEND_CLIPBOARD"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","transferId"],
+          "properties": {"command": {"const": "CANCEL_TRANSFER"},"transferId": {"type": "string","minLength": 1}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","transferId"],
+          "properties": {
+            "command": {"enum": ["OPEN_RECEIVED_FILE","OPEN_RECEIVED_FOLDER","DELETE_TRANSFER_RECORD"]},
+            "transferId": {"type": "string","minLength": 1}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","messageId"],
+          "properties": {
+            "command": {"const": "COPY_OTP"},
+            "messageId": {"type": "string","pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","enabled"],
+          "properties": {"command": {"const": "SET_DO_NOT_DISTURB"},"enabled": {"type": "boolean"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","enabled"],
+          "properties": {"command": {"const": "SET_SUPPRESS_WHEN_UNLOCKED"},"enabled": {"type": "boolean"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","packageName","enabled"],
+          "properties": {
+            "command": {"const": "SET_APP_FILTER"},
+            "packageName": {"type": "string","minLength": 1},
+            "enabled": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","enabled"],
+          "properties": {"command": {"const": "SET_AUDIO_ENABLED"},"enabled": {"type": "boolean"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","volumePercent"],
+          "properties": {"command": {"const": "SET_AUDIO_VOLUME"},"volumePercent": {"type": "integer","minimum": 0,"maximum": 100}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command","muted"],
+          "properties": {"command": {"const": "SET_AUDIO_MUTED"},"muted": {"type": "boolean"}}
+        }
+      ]
+    },
+    "result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["accepted","operationId","errorCode","userMessage"],
+          "properties": {
+            "accepted": {"const": true},
+            "operationId": {"type": "string","minLength": 1},
+            "errorCode": {"const": "NONE"},
+            "userMessage": {"type": "string","minLength": 1}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["accepted","errorCode","userMessage"],
+          "properties": {
+            "accepted": {"const": false},
+            "errorCode": {"allOf": [{"$ref": "#/$defs/error"},{"not": {"const": "NONE"}}]},
+            "userMessage": {"type": "string","minLength": 1}
+          }
+        }
+      ]
+    }
+  }
+}

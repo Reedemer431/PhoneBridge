@@ -1,0 +1,145 @@
+{
+  "hello": {
+    "prefixAndKindHex": "0000008d01",
+    "payload": {
+      "v": 1,
+      "type": "HELLO",
+      "bindingId": "b-47",
+      "senderEpoch": "ce7c3000-7a23-49ef-b170-cfd71c2ba214",
+      "minor": 0,
+      "capabilities": [
+        "NOTIFICATION_ACK"
+      ]
+    }
+  },
+  "helloAck": {
+    "prefixAndKindHex": "000000c801",
+    "payload": {
+      "v": 1,
+      "type": "HELLO_ACK",
+      "bindingId": "b-47",
+      "senderEpoch": "ce7c3000-7a23-49ef-b170-cfd71c2ba214",
+      "receiverEpoch": "ab51aa80-ba52-4aa7-941d-083a37e402f3",
+      "minor": 0,
+      "capabilities": [
+        "NOTIFICATION_ACK"
+      ]
+    }
+  },
+  "notification": {
+    "prefixAndKindHex": "0000017901",
+    "payload": {
+      "v": 1,
+      "type": "NOTIFICATION",
+      "bindingId": "b-47",
+      "senderEpoch": "ce7c3000-7a23-49ef-b170-cfd71c2ba214",
+      "receiverEpoch": "ab51aa80-ba52-4aa7-941d-083a37e402f3",
+      "messageId": "8b166845-7610-4209-855d-38a1058a8238",
+      "seq": 41,
+      "body": {
+        "appId": "example.messages",
+        "appName": "短信",
+        "sender": "示例服务",
+        "preview": "本次登录验证码为 002718",
+        "otp": "002718",
+        "suppressPopup": false
+      }
+    }
+  },
+  "ack": {
+    "prefixAndKindHex": "000000d001",
+    "payload": {
+      "v": 1,
+      "type": "ACK",
+      "bindingId": "b-47",
+      "senderEpoch": "ce7c3000-7a23-49ef-b170-cfd71c2ba214",
+      "receiverEpoch": "ab51aa80-ba52-4aa7-941d-083a37e402f3",
+      "messageId": "8b166845-7610-4209-855d-38a1058a8238",
+      "seq": 41
+    }
+  },
+  "incompatibleHello": {
+    "prefixAndKindHex": "0000008d01",
+    "payload": {
+      "v": 2,
+      "type": "HELLO",
+      "bindingId": "b-47",
+      "senderEpoch": "ce7c3000-7a23-49ef-b170-cfd71c2ba214",
+      "minor": 0,
+      "capabilities": [
+        "NOTIFICATION_ACK"
+      ]
+    }
+  },
+  "versionError": {
+    "prefixAndKindHex": "0000007e01",
+    "payload": {
+      "v": 1,
+      "type": "ERROR",
+      "body": {
+        "code": "PROTOCOL_VERSION_INCOMPATIBLE",
+        "retryable": false,
+        "supportedMajor": 1,
+        "receivedMajor": 2
+      }
+    }
+  },
+  "bluetoothHello": {
+    "prefixAndKindHex": "000000a501",
+    "payload": {
+      "v": 1,
+      "type": "HELLO",
+      "bindingId": "b-47",
+      "senderEpoch": "ce7c3000-7a23-49ef-b170-cfd71c2ba214",
+      "minor": 1,
+      "capabilities": [
+        "NOTIFICATION_ACK",
+        "RFCOMM_SMALL_TRANSFER"
+      ]
+    }
+  },
+  "bluetoothHelloAck": {
+    "prefixAndKindHex": "000000e001",
+    "payload": {
+      "v": 1,
+      "type": "HELLO_ACK",
+      "bindingId": "b-47",
+      "senderEpoch": "ce7c3000-7a23-49ef-b170-cfd71c2ba214",
+      "receiverEpoch": "ab51aa80-ba52-4aa7-941d-083a37e402f3",
+      "minor": 1,
+      "capabilities": [
+        "NOTIFICATION_ACK",
+        "RFCOMM_SMALL_TRANSFER"
+      ]
+    }
+  },
+  "lanTransferHello": {
+    "prefixAndKindHex": "0000009c01",
+    "payload": {
+      "v": 1,
+      "type": "HELLO",
+      "bindingId": "b-47",
+      "senderEpoch": "ce7c3000-7a23-49ef-b170-cfd71c2ba214",
+      "minor": 1,
+      "capabilities": [
+        "NOTIFICATION_ACK",
+        "LAN_TRANSFER"
+      ]
+    }
+  },
+  "lanTransferHelloAck": {
+    "prefixAndKindHex": "000000d701",
+    "payload": {
+      "v": 1,
+      "type": "HELLO_ACK",
+      "bindingId": "b-47",
+      "senderEpoch": "ce7c3000-7a23-49ef-b170-cfd71c2ba214",
+      "receiverEpoch": "ab51aa80-ba52-4aa7-941d-083a37e402f3",
+      "minor": 1,
+      "capabilities": [
+        "NOTIFICATION_ACK",
+        "LAN_TRANSFER"
+      ]
+    }
+  }
+}

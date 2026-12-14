@@ -1,0 +1,927 @@
+{
+  "profile": "PhoneBridge pairing v1",
+  "usage": "Public synthetic fixtures. Each scenario starts independently. Steps reference complete JSON frame payloads; drop means sender ran, receiver did not.",
+  "tls": {
+    "android": {
+      "cert": "MIIBPjCB5qADAgECAgguTKu_qJ5moDAKBggqhkjOPQQDAjAmMSQwIgYDVQQDExtQaG9uZUJyaWRnZSBmaXh0dXJlIGFuZHJvaWQwHhcNMjYwMTAxMDAwMDAwWhcNMzEwMTAxMDAwMDAwWjAmMSQwIgYDVQQDExtQaG9uZUJyaWRnZSBmaXh0dXJlIGFuZHJvaWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASTkdcINwY9_TRMCvCWdAu6yXQAinn21QPGb04mBYeJvNqREaDFPYP80gVd3QYAp4Wj3RHqRolFRVr2v4ToAAOKMAoGCCqGSM49BAMCA0cAMEQCIBC0Wdnpr2VwWs49pRO5WRwTflt1CCJLK3Mu049oWPiLAiAo-KdKc_XJNznXtzjTG87oKZV0uG33OycybIiYu_Ty3w",
+      "pin": "59238c0629277087ae45994bcc0e4f88cd083dc4336d510268a7e3cecc974c93"
+    },
+    "windows": {
+      "cert": "MIIBPzCB56ADAgECAgkA0Canw2AiqO8wCgYIKoZIzj0EAwIwJjEkMCIGA1UEAxMbUGhvbmVCcmlkZ2UgZml4dHVyZSB3aW5kb3dzMB4XDTI2MDEwMTAwMDAwMFoXDTMxMDEwMTAwMDAwMFowJjEkMCIGA1UEAxMbUGhvbmVCcmlkZ2UgZml4dHVyZSB3aW5kb3dzMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhIYAjdz-lNgrzBmaU5E6PoGs55irAWujHey-Q42RRwyJoF_wu6Lrh2HvhM8-qFsyACMWTAEwGMJ02OgOaHoFMDAKBggqhkjOPQQDAgNHADBEAiBTjldJG8DQ2n8ua2TLEaOIdCwGfLeqhqEyYrDLcUf_cgIgYCij4_9Y_Y29fmic3TYjeebXOv02azwePX5U-UvVcAE",
+      "pin": "189abab44b2a397506cd301fd3f38e006e90443ed86f7cca2dbbdf563e36705d"
+    }
+  },
+  "qr": {
+    "payload": {
+      "v": 1,
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "lanCandidates": [
+        "192.0.2.10:48231"
+      ],
+      "pcPin": "189abab44b2a397506cd301fd3f38e006e90443ed86f7cca2dbbdf563e36705d",
+      "credential": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "expiresAt": 1800000120
+    },
+    "text": "phonebridge:pair:v1:eyJ2IjoxLCJzZXNzaW9uSWQiOiIwMTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJsYW5DYW5kaWRhdGVzIjpbIjE5Mi4wLjIuMTA6NDgyMzEiXSwicGNQaW4iOiIxODlhYmFiNDRiMmEzOTc1MDZjZDMwMWZkM2YzOGUwMDZlOTA0NDNlZDg2ZjdjY2EyZGJiZGY1NjNlMzY3MDVkIiwiY3JlZGVudGlhbCI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHhBUkVoTVVGUllYR0JrYUd4d2RIaDgiLCJleHBpcmVzQXQiOjE4MDAwMDAxMjB9"
+  },
+  "manualAttempts": [
+    {
+      "prefix": "ok",
+      "input": {
+        "sessionId": "0a000000-0000-4000-8000-00000000000a",
+        "txId": "10000000-0000-4000-8000-000000000010",
+        "nonce": "MjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFE",
+        "pcCode": "00123456",
+        "phoneCode": "00123456",
+        "xHex": "5861cf6de97c553cacb5a4cf34ac9e0a7a1e8d385ca0ee66a28a6d90a87744c0",
+        "yHex": "1ac5d576ce4f61d2e6aeec0a591f1d05a18b63c951695735af65aa36cb5d562e"
+      },
+      "ttSha256": "7307a0b8b2f90c7843ba8f2ff72e40d1ee164fa5de577b40dac96af151ea1650"
+    },
+    {
+      "prefix": "bad1",
+      "input": {
+        "sessionId": "0b000000-0000-4000-8000-00000000000b",
+        "txId": "11000000-0000-4000-8000-000000000011",
+        "nonce": "MzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVI",
+        "pcCode": "00123456",
+        "phoneCode": "00123457",
+        "xHex": "6cca0078d0017ac7539d5e727eb84a25c81ac26a76bbe7657d0b0220ff2dbaec",
+        "yHex": "de8b197ee4d2af92ca0727b62e1ed80d576d1dd5079f01a2648e559cfa8b1ac6"
+      },
+      "remaining": 4
+    },
+    {
+      "prefix": "bad2",
+      "input": {
+        "sessionId": "0b000000-0000-4000-8000-00000000000b",
+        "txId": "12000000-0000-4000-8000-000000000012",
+        "nonce": "NDU2Nzg5Ojs8PT4_QEFCQ0RFRkdISUpLTE1OT1BRUlM",
+        "pcCode": "00123456",
+        "phoneCode": "00123457",
+        "xHex": "9012f1ef7bde628db62c410367f017579cc030f0592a9f8d5963ccb3b53ab240",
+        "yHex": "ca0e6f02928483ea610eb7cba137364c1e4f4b0401a78391b8ec8a5037dd555b"
+      },
+      "remaining": 3
+    },
+    {
+      "prefix": "bad3",
+      "input": {
+        "sessionId": "0b000000-0000-4000-8000-00000000000b",
+        "txId": "13000000-0000-4000-8000-000000000013",
+        "nonce": "NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1Q",
+        "pcCode": "00123456",
+        "phoneCode": "00123457",
+        "xHex": "eb90802055027edf1fcfc9eef3c73f1b14fa57c01af63287c64bc82846d4c1f1",
+        "yHex": "3ee3762afb1edeadc39b92572c24517d1b80638f0215fe4126ba126883b7b72a"
+      },
+      "remaining": 2
+    },
+    {
+      "prefix": "bad4",
+      "input": {
+        "sessionId": "0b000000-0000-4000-8000-00000000000b",
+        "txId": "14000000-0000-4000-8000-000000000014",
+        "nonce": "Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVJTVFU",
+        "pcCode": "00123456",
+        "phoneCode": "00123457",
+        "xHex": "1c25e21c73e2fac7ae9f7ebd7c271c47ea3de8d3df8b4bee801d20f672c0a14d",
+        "yHex": "0a47d67ebfc61f3065845431729e3e735e84aabe2708d8be9da508983b79b34b"
+      },
+      "remaining": 1
+    },
+    {
+      "prefix": "bad5",
+      "input": {
+        "sessionId": "0b000000-0000-4000-8000-00000000000b",
+        "txId": "15000000-0000-4000-8000-000000000015",
+        "nonce": "Nzg5Ojs8PT4_QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVY",
+        "pcCode": "00123456",
+        "phoneCode": "00123457",
+        "xHex": "10467b34e50c8a27e1c31e788dd4a4d17fbd6c85dce395e9077007b4fccbe7a4",
+        "yHex": "4aa7a0dfdf6996a1cb58e75084837734e3145e9fb43cc7080da349d1cc793afb"
+      },
+      "remaining": 0
+    }
+  ],
+  "frames": {
+    "qrOpen": {
+      "v": 1,
+      "type": "PAIR_OPEN",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "method": "QR"
+    },
+    "qrChallenge": {
+      "v": 1,
+      "type": "PAIR_CHALLENGE",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "method": "QR",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "nonce": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+      "expiresAt": 1800000120
+    },
+    "qrProof": {
+      "v": 1,
+      "type": "PAIR_QR_PROOF",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "credential": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "clientCert": "MIIBPjCB5qADAgECAgguTKu_qJ5moDAKBggqhkjOPQQDAjAmMSQwIgYDVQQDExtQaG9uZUJyaWRnZSBmaXh0dXJlIGFuZHJvaWQwHhcNMjYwMTAxMDAwMDAwWhcNMzEwMTAxMDAwMDAwWjAmMSQwIgYDVQQDExtQaG9uZUJyaWRnZSBmaXh0dXJlIGFuZHJvaWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASTkdcINwY9_TRMCvCWdAu6yXQAinn21QPGb04mBYeJvNqREaDFPYP80gVd3QYAp4Wj3RHqRolFRVr2v4ToAAOKMAoGCCqGSM49BAMCA0cAMEQCIBC0Wdnpr2VwWs49pRO5WRwTflt1CCJLK3Mu049oWPiLAiAo-KdKc_XJNznXtzjTG87oKZV0uG33OycybIiYu_Ty3w",
+      "signature": "MEYCIQD3zy-a31wdpk0dfz1qjcrm8KYT-XZb3ImrvqjYgaY3KAIhAOyEHBJt0QuEmdnMwFoN-JhCWW7IwziRi7VBjD6tsHSL"
+    },
+    "expired": {
+      "v": 1,
+      "type": "PAIR_ERROR",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "code": "PAIR_WINDOW_EXPIRED"
+    },
+    "qrPrepare": {
+      "v": 1,
+      "type": "PAIR_PREPARE",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "bindingId": "03000000-0000-4000-8000-000000000003"
+    },
+    "qrReady": {
+      "v": 1,
+      "type": "PAIR_READY",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "bindingId": "03000000-0000-4000-8000-000000000003"
+    },
+    "qrCommit": {
+      "v": 1,
+      "type": "PAIR_COMMIT",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "bindingId": "03000000-0000-4000-8000-000000000003"
+    },
+    "qrDone": {
+      "v": 1,
+      "type": "PAIR_COMMITTED",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "bindingId": "03000000-0000-4000-8000-000000000003"
+    },
+    "qrStatus": {
+      "v": 1,
+      "type": "PAIR_STATUS",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "bindingId": "03000000-0000-4000-8000-000000000003"
+    },
+    "qrPREPARED": {
+      "v": 1,
+      "type": "PAIR_STATE",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "bindingId": "03000000-0000-4000-8000-000000000003",
+      "state": "PREPARED"
+    },
+    "qrCOMMITTED": {
+      "v": 1,
+      "type": "PAIR_STATE",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "bindingId": "03000000-0000-4000-8000-000000000003",
+      "state": "COMMITTED"
+    },
+    "qrABORTED": {
+      "v": 1,
+      "type": "PAIR_STATE",
+      "sessionId": "01000000-0000-4000-8000-000000000001",
+      "txId": "02000000-0000-4000-8000-000000000002",
+      "bindingId": "03000000-0000-4000-8000-000000000003",
+      "state": "ABORTED"
+    },
+    "okOpen": {
+      "v": 1,
+      "type": "PAIR_OPEN",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "method": "MANUAL"
+    },
+    "okChallenge": {
+      "v": 1,
+      "type": "PAIR_CHALLENGE",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "method": "MANUAL",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "nonce": "MjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFE",
+      "expiresAt": 1800000120
+    },
+    "okA": {
+      "v": 1,
+      "type": "PAIR_SPAKE_A",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "point": "BAIerhxdr1TGDhOg80lLObrsZZK67bhlLQ7-ge898cXET-MUSQG8Bn-5zoJBfIseYhcGIFcP77SI_vLxYEeb4IY"
+    },
+    "okB": {
+      "v": 1,
+      "type": "PAIR_SPAKE_B",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "point": "BNEYjDsmN59HUHPchxxEW0qVMN9LSmyrx8xL3HA2Jr0ZHFnEtNfNr1rGjRXaOSV4H2dp5wuqK3HOVr7mDrykZ6w"
+    },
+    "okCa": {
+      "v": 1,
+      "type": "PAIR_CONFIRM_A",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "mac": "KZ_qXksAEwN6Bh1z17aAqJwPEPWqL1Al13b0rEbSVVs"
+    },
+    "okCb": {
+      "v": 1,
+      "type": "PAIR_CONFIRM_B",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "mac": "PLMl7NariDMsvoW9uJzmp3ACCcIIP0STORh_SDRE88k"
+    },
+    "okPrepare": {
+      "v": 1,
+      "type": "PAIR_PREPARE",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "bindingId": "18000000-0000-4000-8000-000000000018"
+    },
+    "okReady": {
+      "v": 1,
+      "type": "PAIR_READY",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "bindingId": "18000000-0000-4000-8000-000000000018"
+    },
+    "okCommit": {
+      "v": 1,
+      "type": "PAIR_COMMIT",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "bindingId": "18000000-0000-4000-8000-000000000018"
+    },
+    "okDone": {
+      "v": 1,
+      "type": "PAIR_COMMITTED",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "bindingId": "18000000-0000-4000-8000-000000000018"
+    },
+    "okStatus": {
+      "v": 1,
+      "type": "PAIR_STATUS",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "bindingId": "18000000-0000-4000-8000-000000000018"
+    },
+    "okPREPARED": {
+      "v": 1,
+      "type": "PAIR_STATE",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "bindingId": "18000000-0000-4000-8000-000000000018",
+      "state": "PREPARED"
+    },
+    "okCOMMITTED": {
+      "v": 1,
+      "type": "PAIR_STATE",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "bindingId": "18000000-0000-4000-8000-000000000018",
+      "state": "COMMITTED"
+    },
+    "okABORTED": {
+      "v": 1,
+      "type": "PAIR_STATE",
+      "sessionId": "0a000000-0000-4000-8000-00000000000a",
+      "txId": "10000000-0000-4000-8000-000000000010",
+      "bindingId": "18000000-0000-4000-8000-000000000018",
+      "state": "ABORTED"
+    },
+    "bad1Open": {
+      "v": 1,
+      "type": "PAIR_OPEN",
+      "txId": "11000000-0000-4000-8000-000000000011",
+      "method": "MANUAL"
+    },
+    "bad1Challenge": {
+      "v": 1,
+      "type": "PAIR_CHALLENGE",
+      "txId": "11000000-0000-4000-8000-000000000011",
+      "method": "MANUAL",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "nonce": "MzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVI",
+      "expiresAt": 1800000120
+    },
+    "bad1A": {
+      "v": 1,
+      "type": "PAIR_SPAKE_A",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "11000000-0000-4000-8000-000000000011",
+      "point": "BCb_ZRBIJY_FfXg1D_Xf6pB_P25fHaLMfLTHVlI4sjnE5rzlAWD8W8gbaTC3wc_21cuU_CZr589SMHBMrWUJbqw"
+    },
+    "bad1B": {
+      "v": 1,
+      "type": "PAIR_SPAKE_B",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "11000000-0000-4000-8000-000000000011",
+      "point": "BIm-yfXdRTwY7c8qPk6U6PPPdHCBI3u0oRNDQH0_EAfjP1i_frf0DaYnVLqFjXWY3iO4uMDN-ZFVMZHzjvO5tvQ"
+    },
+    "bad1Ca": {
+      "v": 1,
+      "type": "PAIR_CONFIRM_A",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "11000000-0000-4000-8000-000000000011",
+      "mac": "tOyjXKm0LcSzQIQVRMVJnLwYko7LCX15HOafTyceokw"
+    },
+    "bad1Error": {
+      "v": 1,
+      "type": "PAIR_ERROR",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "11000000-0000-4000-8000-000000000011",
+      "code": "INVALID_PAIRING_CODE",
+      "remainingManualAttempts": 4
+    },
+    "bad2Open": {
+      "v": 1,
+      "type": "PAIR_OPEN",
+      "txId": "12000000-0000-4000-8000-000000000012",
+      "method": "MANUAL"
+    },
+    "bad2Challenge": {
+      "v": 1,
+      "type": "PAIR_CHALLENGE",
+      "txId": "12000000-0000-4000-8000-000000000012",
+      "method": "MANUAL",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "nonce": "NDU2Nzg5Ojs8PT4_QEFCQ0RFRkdISUpLTE1OT1BRUlM",
+      "expiresAt": 1800000120
+    },
+    "bad2A": {
+      "v": 1,
+      "type": "PAIR_SPAKE_A",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "12000000-0000-4000-8000-000000000012",
+      "point": "BMqtuUPKP-euTmmXgP1J4wxc7Q0P4HRSE_0KKTsa3U7Ztpm51xmyGuZD2B9cXLyXEezy9ZltpJ6eB764HtrxnJk"
+    },
+    "bad2B": {
+      "v": 1,
+      "type": "PAIR_SPAKE_B",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "12000000-0000-4000-8000-000000000012",
+      "point": "BLMcwTgIvdf2ZG6uAjVONA8RmfdsAjcJ3D10fo8gqdSvUKYilWylMpbaxzx9d7lUYwn7BApk_-QyHKJwkiDfWO8"
+    },
+    "bad2Ca": {
+      "v": 1,
+      "type": "PAIR_CONFIRM_A",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "12000000-0000-4000-8000-000000000012",
+      "mac": "-ZwbHiFVyPlYyYneMK1HB_xMrThs6t_7C5-BwwqGo3k"
+    },
+    "bad2Error": {
+      "v": 1,
+      "type": "PAIR_ERROR",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "12000000-0000-4000-8000-000000000012",
+      "code": "INVALID_PAIRING_CODE",
+      "remainingManualAttempts": 3
+    },
+    "bad3Open": {
+      "v": 1,
+      "type": "PAIR_OPEN",
+      "txId": "13000000-0000-4000-8000-000000000013",
+      "method": "MANUAL"
+    },
+    "bad3Challenge": {
+      "v": 1,
+      "type": "PAIR_CHALLENGE",
+      "txId": "13000000-0000-4000-8000-000000000013",
+      "method": "MANUAL",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "nonce": "NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1Q",
+      "expiresAt": 1800000120
+    },
+    "bad3A": {
+      "v": 1,
+      "type": "PAIR_SPAKE_A",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "13000000-0000-4000-8000-000000000013",
+      "point": "BNOacVMy8Vj44jcpDPxzNWA08WoZjnZwK1HZNBFzxWxbGXtWH2poItl-gi8YEqbsXpzfuLwryMhQ6e1x1BNcwNM"
+    },
+    "bad3B": {
+      "v": 1,
+      "type": "PAIR_SPAKE_B",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "13000000-0000-4000-8000-000000000013",
+      "point": "BBMEfHA1zX2AlM8k98Tci4N2HVChu8TXOx8SnyE5uB6UTQMwLx-VH8DcN26xCyhLnuDVq1otSvIQNlBUp33y304"
+    },
+    "bad3Ca": {
+      "v": 1,
+      "type": "PAIR_CONFIRM_A",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "13000000-0000-4000-8000-000000000013",
+      "mac": "cTToJF_l0Lcdvd3hY-4Ju_DQqCIz3wmCUxyM4OCv9DU"
+    },
+    "bad3Error": {
+      "v": 1,
+      "type": "PAIR_ERROR",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "13000000-0000-4000-8000-000000000013",
+      "code": "INVALID_PAIRING_CODE",
+      "remainingManualAttempts": 2
+    },
+    "bad4Open": {
+      "v": 1,
+      "type": "PAIR_OPEN",
+      "txId": "14000000-0000-4000-8000-000000000014",
+      "method": "MANUAL"
+    },
+    "bad4Challenge": {
+      "v": 1,
+      "type": "PAIR_CHALLENGE",
+      "txId": "14000000-0000-4000-8000-000000000014",
+      "method": "MANUAL",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "nonce": "Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVJTVFU",
+      "expiresAt": 1800000120
+    },
+    "bad4A": {
+      "v": 1,
+      "type": "PAIR_SPAKE_A",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "14000000-0000-4000-8000-000000000014",
+      "point": "BPmzPXaaVLr472oy0_fv_0Vo_2Yb4Gac8VagTl-fv3eOD-tHBhkw4Ui36TvSSsSLyoM5Qlu0ShhZ6M0Kf6Wk3W0"
+    },
+    "bad4B": {
+      "v": 1,
+      "type": "PAIR_SPAKE_B",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "14000000-0000-4000-8000-000000000014",
+      "point": "BOFh1PNw8tqyOn5G6n0g1wqwnSYTl0JE-6Wc0gk3BlxPa5ziJVH8nV4Rr5FsDPaTODHX-Sbr99NsyHrzBeosxwM"
+    },
+    "bad4Ca": {
+      "v": 1,
+      "type": "PAIR_CONFIRM_A",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "14000000-0000-4000-8000-000000000014",
+      "mac": "hz4sgVyymoEpNKqV0eW91FFY2Tg8WcVZG16lbPfA5nA"
+    },
+    "bad4Error": {
+      "v": 1,
+      "type": "PAIR_ERROR",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "14000000-0000-4000-8000-000000000014",
+      "code": "INVALID_PAIRING_CODE",
+      "remainingManualAttempts": 1
+    },
+    "bad5Open": {
+      "v": 1,
+      "type": "PAIR_OPEN",
+      "txId": "15000000-0000-4000-8000-000000000015",
+      "method": "MANUAL"
+    },
+    "bad5Challenge": {
+      "v": 1,
+      "type": "PAIR_CHALLENGE",
+      "txId": "15000000-0000-4000-8000-000000000015",
+      "method": "MANUAL",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "nonce": "Nzg5Ojs8PT4_QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVY",
+      "expiresAt": 1800000120
+    },
+    "bad5A": {
+      "v": 1,
+      "type": "PAIR_SPAKE_A",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "15000000-0000-4000-8000-000000000015",
+      "point": "BAyUzz9sCmfERgcm1DkhzxbSR1a4JnfIHAxxS9exzffXbBbLS3Il4PTg_sopkacAqXpjyCMWNvi1cMURHk9pRKo"
+    },
+    "bad5B": {
+      "v": 1,
+      "type": "PAIR_SPAKE_B",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "15000000-0000-4000-8000-000000000015",
+      "point": "BJLiqot1YtX6GVuPMtrKMEv3vSa7kflpI_JZpDTL8jROtIpXTYzXcD6EqMWHrjhHNuZ_ibAGTJvdodUNoKz6hOo"
+    },
+    "bad5Ca": {
+      "v": 1,
+      "type": "PAIR_CONFIRM_A",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "15000000-0000-4000-8000-000000000015",
+      "mac": "PnpX4-LSHfcieOjatMTqdPmNxxIeDN0yvHjrUjqTXeQ"
+    },
+    "bad5Error": {
+      "v": 1,
+      "type": "PAIR_ERROR",
+      "sessionId": "0b000000-0000-4000-8000-00000000000b",
+      "txId": "15000000-0000-4000-8000-000000000015",
+      "code": "PAIRING_ATTEMPTS_EXCEEDED",
+      "remainingManualAttempts": 0
+    }
+  },
+  "scenarios": [
+    {
+      "name": "qr-first-bind",
+      "now": 1800000030,
+      "initial": "UNBOUND",
+      "steps": [
+        {
+          "frame": "qrOpen"
+        },
+        {
+          "frame": "qrChallenge"
+        },
+        {
+          "frame": "qrProof"
+        },
+        {
+          "frame": "qrPrepare"
+        },
+        {
+          "frame": "qrReady"
+        },
+        {
+          "frame": "qrCommit"
+        },
+        {
+          "frame": "qrDone"
+        }
+      ],
+      "expect": {
+        "activeOnBoth": "03000000-0000-4000-8000-000000000003",
+        "businessAfter": "new pinned mTLS and HELLO"
+      }
+    },
+    {
+      "name": "manual-first-bind",
+      "now": 1800000060,
+      "initial": "UNBOUND",
+      "steps": [
+        {
+          "frame": "okOpen"
+        },
+        {
+          "frame": "okChallenge"
+        },
+        {
+          "frame": "okA"
+        },
+        {
+          "frame": "okB"
+        },
+        {
+          "frame": "okCa"
+        },
+        {
+          "frame": "okCb"
+        },
+        {
+          "frame": "okPrepare"
+        },
+        {
+          "frame": "okReady"
+        },
+        {
+          "frame": "okCommit"
+        },
+        {
+          "frame": "okDone"
+        }
+      ],
+      "expect": {
+        "activeOnBoth": "18000000-0000-4000-8000-000000000018"
+      }
+    },
+    {
+      "name": "wrong-code-five-times",
+      "now": 1800000060,
+      "initial": {
+        "oldActive": "09000000-0000-4000-8000-000000000009"
+      },
+      "steps": [
+        {
+          "frame": "bad1Open"
+        },
+        {
+          "frame": "bad1Challenge"
+        },
+        {
+          "frame": "bad1A"
+        },
+        {
+          "frame": "bad1B"
+        },
+        {
+          "frame": "bad1Ca"
+        },
+        {
+          "frame": "bad1Error"
+        },
+        {
+          "frame": "bad2Open"
+        },
+        {
+          "frame": "bad2Challenge"
+        },
+        {
+          "frame": "bad2A"
+        },
+        {
+          "frame": "bad2B"
+        },
+        {
+          "frame": "bad2Ca"
+        },
+        {
+          "frame": "bad2Error"
+        },
+        {
+          "frame": "bad3Open"
+        },
+        {
+          "frame": "bad3Challenge"
+        },
+        {
+          "frame": "bad3A"
+        },
+        {
+          "frame": "bad3B"
+        },
+        {
+          "frame": "bad3Ca"
+        },
+        {
+          "frame": "bad3Error"
+        },
+        {
+          "frame": "bad4Open"
+        },
+        {
+          "frame": "bad4Challenge"
+        },
+        {
+          "frame": "bad4A"
+        },
+        {
+          "frame": "bad4B"
+        },
+        {
+          "frame": "bad4Ca"
+        },
+        {
+          "frame": "bad4Error"
+        },
+        {
+          "frame": "bad5Open"
+        },
+        {
+          "frame": "bad5Challenge"
+        },
+        {
+          "frame": "bad5A"
+        },
+        {
+          "frame": "bad5B"
+        },
+        {
+          "frame": "bad5Ca"
+        },
+        {
+          "frame": "bad5Error"
+        }
+      ],
+      "expect": {
+        "oldActive": "09000000-0000-4000-8000-000000000009",
+        "remaining": 0,
+        "window": "LOCKED",
+        "newConnectionsCannotReset": true
+      }
+    },
+    {
+      "name": "qr-expiry-at-boundary",
+      "initial": {
+        "oldActive": "09000000-0000-4000-8000-000000000009"
+      },
+      "steps": [
+        {
+          "frame": "qrOpen",
+          "now": 1800000119
+        },
+        {
+          "frame": "qrChallenge"
+        },
+        {
+          "frame": "qrProof",
+          "now": 1800000120
+        },
+        {
+          "frame": "expired"
+        }
+      ],
+      "expect": {
+        "oldActive": "09000000-0000-4000-8000-000000000009",
+        "prepared": false
+      }
+    },
+    {
+      "name": "replacement-before-commit",
+      "initial": {
+        "oldActive": "09000000-0000-4000-8000-000000000009",
+        "overwriteApproved": true
+      },
+      "steps": [
+        {
+          "frame": "qrOpen"
+        },
+        {
+          "frame": "qrChallenge"
+        },
+        {
+          "frame": "qrProof"
+        },
+        {
+          "frame": "qrPrepare"
+        },
+        {
+          "frame": "qrReady",
+          "drop": true
+        },
+        {
+          "event": "restart-both-before-prepare-lease-expires",
+          "androidActive": "09000000-0000-4000-8000-000000000009",
+          "windowsActive": "09000000-0000-4000-8000-000000000009",
+          "newBusinessAllowed": false
+        },
+        {
+          "frame": "qrStatus"
+        },
+        {
+          "frame": "qrPREPARED"
+        },
+        {
+          "frame": "qrPrepare"
+        },
+        {
+          "frame": "qrReady"
+        },
+        {
+          "frame": "qrCommit"
+        },
+        {
+          "frame": "qrDone"
+        }
+      ],
+      "expect": {
+        "activeOnBoth": "03000000-0000-4000-8000-000000000003",
+        "oldEpochAccepted": false
+      }
+    },
+    {
+      "name": "lost-commit-and-restart",
+      "initial": {
+        "oldActive": "09000000-0000-4000-8000-000000000009",
+        "overwriteApproved": true
+      },
+      "steps": [
+        {
+          "frame": "qrOpen"
+        },
+        {
+          "frame": "qrChallenge"
+        },
+        {
+          "frame": "qrProof"
+        },
+        {
+          "frame": "qrPrepare"
+        },
+        {
+          "frame": "qrReady"
+        },
+        {
+          "frame": "qrCommit",
+          "drop": true
+        },
+        {
+          "event": "restart-both-after-window-expiry",
+          "androidActive": "09000000-0000-4000-8000-000000000009",
+          "windowsActive": "03000000-0000-4000-8000-000000000003",
+          "newBusinessAllowed": false
+        },
+        {
+          "frame": "qrStatus"
+        },
+        {
+          "frame": "qrCOMMITTED"
+        },
+        {
+          "frame": "qrCommit"
+        },
+        {
+          "frame": "qrDone"
+        }
+      ],
+      "expect": {
+        "activeOnBoth": "03000000-0000-4000-8000-000000000003",
+        "oldEpochAccepted": false
+      }
+    },
+    {
+      "name": "uncommitted-lease-expired",
+      "initial": {
+        "oldActive": "09000000-0000-4000-8000-000000000009",
+        "overwriteApproved": true
+      },
+      "steps": [
+        {
+          "frame": "qrOpen"
+        },
+        {
+          "frame": "qrChallenge"
+        },
+        {
+          "frame": "qrProof"
+        },
+        {
+          "frame": "qrPrepare"
+        },
+        {
+          "frame": "qrReady",
+          "drop": true
+        },
+        {
+          "event": "prepare-lease-expires-before-ready"
+        },
+        {
+          "frame": "qrStatus"
+        },
+        {
+          "frame": "qrABORTED"
+        }
+      ],
+      "expect": {
+        "activeOnBoth": "09000000-0000-4000-8000-000000000009",
+        "newBusinessAllowed": false
+      }
+    }
+  ],
+  "frameHex": {
+    "qrChallenge": "000000dc017b2276223a312c2274797065223a22504149525f4348414c4c454e4745222c2274784964223a2230323030303030302d303030302d343030302d383030302d303030303030303030303032222c226d6574686f64223a225152222c2273657373696f6e4964223a2230313030303030302d303030302d343030302d383030302d303030303030303030303031222c226e6f6e6365223a22494345694979516c4a69636f4b536f724c4330754c7a41784d6a4d304e5459334f446b364f7a7739506a38222c22657870697265734174223a313830303030303132307d",
+    "qrProof": "000002e8017b2276223a312c2274797065223a22504149525f51525f50524f4f46222c2273657373696f6e4964223a2230313030303030302d303030302d343030302d383030302d303030303030303030303031222c2274784964223a2230323030303030302d303030302d343030302d383030302d303030303030303030303032222c2263726564656e7469616c223a2241414543417751464267634943516f4c4441304f4478415245684d554652595847426b6147787764486838222c22636c69656e7443657274223a224d494942506a4342357141444167454341676775544b755f714a356d6f44414b42676771686b6a4f50515144416a416d4d535177496759445651514445787451614739755a554a796157526e5a53426d6158683064584a6c494746755a484a76615751774868634e4d6a59774d5441784d4441774d4441775768634e4d7a45774d5441784d4441774d444177576a416d4d535177496759445651514445787451614739755a554a796157526e5a53426d6158683064584a6c494746755a484a76615751775754415442676371686b6a4f5051494242676771686b6a4f50514d4242774e43414153546b6463494e7759395f54524d437643576441753679585141696e6e32315150476230346d4259654a764e7152456144465059503830675664335159417034576a33524871526f6c46525672327634546f41414f4b4d416f4743437147534d343942414d43413063414d4551434942433057646e70723256775773343970524f3557527754666c743143434a4c4b334d753034396f5750694c4169416f2d4b644b635f584a4e7a6e58747a6a544738376f4b5a5630754733334f79637962496959755f54793377222c227369676e6174757265223a224d455943495144337a792d6133317764706b3064667a31716a63726d384b59542d585a6233496d7276716a59676159334b414968414f794548424a74305175456d646e4d77466f4e2d4a684357573749777a6952693756426a4436747348534c227d",
+    "okCa": "000000b5017b2276223a312c2274797065223a22504149525f434f4e4649524d5f41222c2273657373696f6e4964223a2230613030303030302d303030302d343030302d383030302d303030303030303030303061222c2274784964223a2231303030303030302d303030302d343030302d383030302d303030303030303030303130222c226d6163223a224b5a5f71586b734145774e364268317a31376141714a7750455057714c31416c3133623072456253565673227d",
+    "okCb": "000000b5017b2276223a312c2274797065223a22504149525f434f4e4649524d5f42222c2273657373696f6e4964223a2230613030303030302d303030302d343030302d383030302d303030303030303030303061222c2274784964223a2231303030303030302d303030302d343030302d383030302d303030303030303030303130222c226d6163223a22504c4d6c374e617269444d73766f5739754a7a6d7033414343634949503053544f52685f5344524538386b227d",
+    "bad5Error": "000000bc017b2276223a312c2274797065223a22504149525f4552524f52222c2273657373696f6e4964223a2230623030303030302d303030302d343030302d383030302d303030303030303030303062222c2274784964223a2231353030303030302d303030302d343030302d383030302d303030303030303030303135222c22636f6465223a2250414952494e475f415454454d5054535f4558434545444544222c2272656d61696e696e674d616e75616c417474656d707473223a307d",
+    "qrCOMMITTED": "000000c4017b2276223a312c2274797065223a22504149525f5354415445222c2273657373696f6e4964223a2230313030303030302d303030302d343030302d383030302d303030303030303030303031222c2274784964223a2230323030303030302d303030302d343030302d383030302d303030303030303030303032222c2262696e64696e674964223a2230333030303030302d303030302d343030302d383030302d303030303030303030303033222c227374617465223a22434f4d4d4954544544227d"
+  },
+  "m4Qr": [
+    {
+      "name": "rfcomm-selection",
+      "payload": {
+        "v": 1,
+        "sessionId": "01000000-0000-4000-8000-000000000001",
+        "lanCandidates": [],
+        "pcPin": "189abab44b2a397506cd301fd3f38e006e90443ed86f7cca2dbbdf563e36705d",
+        "credential": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+        "expiresAt": 1800000120
+      },
+      "uriBytes": 332,
+      "fitsEncoder": true
+    },
+    {
+      "name": "rfcomm-name-hint",
+      "payload": {
+        "v": 1,
+        "sessionId": "01000000-0000-4000-8000-000000000001",
+        "lanCandidates": [],
+        "pcPin": "189abab44b2a397506cd301fd3f38e006e90443ed86f7cca2dbbdf563e36705d",
+        "credential": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+        "expiresAt": 1800000120,
+        "bluetoothName": "演示电脑"
+      },
+      "uriBytes": 374,
+      "fitsEncoder": true
+    },
+    {
+      "name": "size-before-trimming",
+      "payload": {
+        "v": 1,
+        "sessionId": "01000000-0000-4000-8000-000000000001",
+        "lanCandidates": [
+          "[2001:db8:ffff:ffff:ffff:ffff:ffff:0]:65535",
+          "[2001:db8:ffff:ffff:ffff:ffff:ffff:1]:65535",
+          "[2001:db8:ffff:ffff:ffff:ffff:ffff:2]:65535",
+          "[2001:db8:ffff:ffff:ffff:ffff:ffff:3]:65535",
+          "[2001:db8:ffff:ffff:ffff:ffff:ffff:4]:65535",
+          "[2001:db8:ffff:ffff:ffff:ffff:ffff:5]:65535",
+          "[2001:db8:ffff:ffff:ffff:ffff:ffff:6]:65535",
+          "[2001:db8:ffff:ffff:ffff:ffff:ffff:7]:65535"
+        ],
+        "pcPin": "189abab44b2a397506cd301fd3f38e006e90443ed86f7cca2dbbdf563e36705d",
+        "credential": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+        "expiresAt": 1800000120,
+        "bluetoothName": "演示电脑"
+      },
+      "uriBytes": 863,
+      "fitsEncoder": false
+    }
+  ]
+}

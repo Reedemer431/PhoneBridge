@@ -1,0 +1,67 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'PhoneBridge.Desktop'">
+    <StartupObject>PhoneBridge.Interop.DesktopBootstrap</StartupObject>
+    <DefineConstants>$(DefineConstants);PHONEBRIDGE_INTEROP</DefineConstants>
+    <PhoneBridgeRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..'))</PhoneBridgeRoot>
+    <PhoneBridgeCargo Condition="'$(PhoneBridgeCargo)' == ''">cargo.exe</PhoneBridgeCargo>
+    <PhoneBridgeRustTarget Condition="'$(Platform)' == 'x64'">x86_64-pc-windows-msvc</PhoneBridgeRustTarget>
+    <PhoneBridgeCargoTargetDir>$(PhoneBridgeRoot)\target</PhoneBridgeCargoTargetDir>
+    <PhoneBridgeRustDll>$(PhoneBridgeCargoTargetDir)\$(PhoneBridgeRustTarget)\release\phonebridge_windows.dll</PhoneBridgeRustDll>
+    <PhoneBridgeWindowsMetadata Condition="'$(PhoneBridgeWindowsMetadata)' == ''">$(MSBuildProgramFiles32)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd</PhoneBridgeWindowsMetadata>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'PhoneBridge.Desktop'">
+    <Compile Include="$(MSBuildThisFileDirectory)NativeProbe.cs" Condition="'$(PhoneBridgeTestFeatures)' == 'true'" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopBootstrap.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)NativeCardHost.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopSession.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)LanTls.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)NotificationInbox.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopLanReceiver.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopPairing.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopLiveGateway.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopBluetooth.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopDirect.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopDirectPlatform.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DirectLanLease.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopAudio.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopAudioPlatform.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopAudioMixer.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopPreferences.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopReceiveFile.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)TransferMessage.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopTransfer.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopTransfer.Data.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopTransferClipboard.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)PairFrames.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)PairBindingStore.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ManualPairing.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)LanAdvertisement.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)UdpLanDiscovery.cs" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Runtime.WindowsRuntime" />
+    <Reference Include="Windows">
+      <HintPath>$(PhoneBridgeWindowsMetadata)</HintPath>
+      <IsWinMDFile>true</IsWinMDFile>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BouncyCastle.Cryptography">
+      <HintPath>$(PhoneBridgeRoot)\target\m1-deps\BouncyCastle.Cryptography.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="PhoneBridgeBuildNative" BeforeTargets="PrepareForBuild" Condition="'$(MSBuildProjectName)' == 'PhoneBridge.Desktop'">
+    <Error Condition="'$(PhoneBridgeRustTarget)' == ''" Text="PhoneBridge native integration currently requires Platform=x64." />
+    <PropertyGroup Condition="'$(PhoneBridgeTestFeatures)' == 'true'">
+      <PhoneBridgeRustFeatures>--features test-probe</PhoneBridgeRustFeatures>
+    </PropertyGroup>
+    <!-- Link the C runtime into the native DLL so the portable ZIP can run on a clean Windows installation. -->
+    <Exec WorkingDirectory="$(PhoneBridgeRoot)"
+          EnvironmentVariables="CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=$(CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS) -C target-feature=+crt-static"
+          Command="&quot;$(PhoneBridgeCargo)&quot; build --locked --release -p phonebridge-windows $(PhoneBridgeRustFeatures) --target $(PhoneBridgeRustTarget) --target-dir &quot;$(PhoneBridgeCargoTargetDir)&quot;" />
+  </Target>
+  <Target Name="PhoneBridgeCopyNative" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="PhoneBridgeBuildNative" Condition="'$(MSBuildProjectName)' == 'PhoneBridge.Desktop'">
+    <Copy SourceFiles="$(PhoneBridgeRustDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
