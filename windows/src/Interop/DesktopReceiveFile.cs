@@ -35,7 +35,7 @@ namespace PhoneBridge.Interop
             _stagingPath = basePath + ".part";
             _journal = binding == null ? null : basePath;
             _stream = new FileStream(_stagingPath, binding == null ? FileMode.CreateNew : FileMode.OpenOrCreate,
-                FileAccess.ReadWrite, FileShare.None, 64 * 1024);
+                FileAccess.ReadWrite, FileShare.None, 1024 * 1024, FileOptions.SequentialScan);
             if (_journal != null)
             {
                 long offset = 0;

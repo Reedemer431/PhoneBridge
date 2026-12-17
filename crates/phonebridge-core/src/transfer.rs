@@ -8,7 +8,7 @@ mod send;
 
 pub use bluetooth::{BatchItem, BluetoothBatch, BluetoothSource, prepare_bluetooth_batch};
 pub use control::{Control, ControlFrame, ControlPath, ItemKind, Rejection, TransferStatus};
-pub use grants::{DataGrant, DataGrants, DataToken, Direction, GrantScope};
+pub use grants::{DataGrant, DataGrants, DataLane, DataToken, Direction, GrantScope};
 pub use receive::{
     Checkpoint, CommitReceipt, Receive, ReceiveState, Sha256, TransferSink, safe_display_name,
 };
@@ -20,9 +20,11 @@ use uuid::Uuid;
 
 pub const BLUETOOTH_BATCH_LIMIT: u64 = 5_242_880;
 const LAN_BLOCK: usize = 256 * 1024;
-const RFCOMM_BLOCK: usize = 8 * 1024;
+pub const RFCOMM_BLOCK: usize = 8 * 1024;
+pub const RFCOMM_PIPELINE_BLOCK: usize = 16 * 1024;
+pub const RFCOMM_PIPELINE: &str = "RFCOMM_PIPELINE_V1";
 const DATA_KIND: u8 = 0x02;
-const DATA_HEADER: usize = 1 + 16 + 8;
+pub(crate) const DATA_HEADER: usize = 1 + 16 + 8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TransferError {
@@ -72,12 +74,14 @@ pub enum DataPath {
     LanControl,
     LanData,
     Rfcomm { small_transfer: bool },
+    RfcommPipeline,
 }
 
 impl DataPath {
     pub fn block_limit(self) -> Result<usize, TransferError> {
         match self {
             Self::LanData => Ok(LAN_BLOCK),
+            Self::RfcommPipeline => Ok(RFCOMM_PIPELINE_BLOCK),
             Self::Rfcomm {
                 small_transfer: true,
             } => Ok(RFCOMM_BLOCK),

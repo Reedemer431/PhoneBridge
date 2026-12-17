@@ -4,7 +4,7 @@ use std::io::Read;
 use uuid::Uuid;
 
 use crate::direct::{self, Arbitration, Decision, DirectFrame};
-use crate::transfer::{Block, Control, ControlFrame, ControlPath, DataPath};
+use crate::transfer::{Block, Control, ControlFrame, ControlPath, DataPath, RFCOMM_PIPELINE};
 use crate::wire::{
     Context, Error, ErrorBody, Incoming, Link, Message, NOTIFICATION_ACK, Notification, VERSION,
     decode, encode, read_frame,
@@ -15,6 +15,10 @@ const TRANSFER_MINOR: u32 = 1;
 const DIRECT_MINOR: u32 = 2;
 const LAN_TRANSFER: &str = "LAN_TRANSFER";
 const LAN_PAUSE: &str = "LAN_PAUSE_V1";
+const ANDROID_GO: &str = "DIRECT_ANDROID_GO_5G_V1";
+const DIRECT_PREPARE: &str = "DIRECT_PREPARE_V1";
+const LAN_BATCH: &str = "LAN_BATCH_STREAM_V1";
+const LAN_PRIORITY: &str = "LAN_PRIORITY_V1";
 const RFCOMM_SMALL_TRANSFER: &str = "RFCOMM_SMALL_TRANSFER";
 const RETRY_MS: u64 = 1_000;
 const PENDING_TTL_MS: u64 = 60_000;
@@ -52,7 +56,10 @@ struct Path {
     authenticated: bool,
     ready: bool,
     transfer_ready: bool,
+    rfcomm_pipeline: bool,
     direct_ready: bool,
+    prepare: bool,
+    android_go: bool,
     direct: Arbitration,
     next_ping: Option<u64>,
     unanswered_pings: u8,
@@ -154,7 +161,16 @@ impl Session {
             binding_id: self.binding_id.clone(),
             sender_epoch: self.local_epoch,
             minor,
-            capabilities: capabilities(transfer_capability, minor == DIRECT_MINOR, self.direct),
+            capabilities: capabilities(
+                transfer_capability,
+                minor == DIRECT_MINOR,
+                minor == DIRECT_MINOR,
+                self.direct,
+                self.direct,
+                self.direct,
+                minor == DIRECT_MINOR,
+                minor == DIRECT_MINOR,
+            ),
         };
         Self::send(link, hello).map(Some)
     }
@@ -181,6 +197,20 @@ impl Session {
 
     pub fn direct_ready(&self) -> bool {
         self.paths[Link::Rfcomm.index()].direct_ready
+    }
+
+    pub fn rfcomm_pipeline(&self) -> bool {
+        self.paths[Link::Rfcomm.index()].rfcomm_pipeline
+    }
+
+    pub fn rfcomm_data_path(&self) -> DataPath {
+        if self.rfcomm_pipeline() {
+            DataPath::RfcommPipeline
+        } else {
+            DataPath::Rfcomm {
+                small_transfer: self.transfer_ready(Link::Rfcomm),
+            }
+        }
     }
 
     pub fn pending_count(&self) -> usize {
@@ -284,7 +314,7 @@ impl Session {
         reader: &mut impl Read,
     ) -> Result<Option<Event>, Error> {
         self.check_authenticated(link)?;
-        let frame = read_frame(link, reader, self.transfer_ready(link))
+        let frame = read_frame(link, reader, self.rfcomm_data_path())
             .inspect_err(|_| self.disconnect(link))?;
         frame
             .map(|mut frame| {
@@ -304,15 +334,10 @@ impl Session {
                 return self.close_path(link, Error::UnsupportedFeature, true, None);
             }
             let mut input = frame;
-            let block = Block::read(
-                DataPath::Rfcomm {
-                    small_transfer: true,
-                },
-                &mut input,
-            )
-            .map_err(|_| Error::InvalidFrame)
-            .inspect_err(|_| self.disconnect(link))?
-            .ok_or(Error::InvalidFrame)?;
+            let block = Block::read(self.rfcomm_data_path(), &mut input)
+                .map_err(|_| Error::InvalidFrame)
+                .inspect_err(|_| self.disconnect(link))?
+                .ok_or(Error::InvalidFrame)?;
             if !input.is_empty() {
                 self.disconnect(link);
                 return Err(Error::InvalidFrame);
@@ -455,6 +480,20 @@ impl Session {
         if frame.sender_epoch != sender_epoch || Some(frame.receiver_epoch) != receiver_epoch {
             return Err(Error::SessionMismatch);
         }
+        if (frame.preparation() || matches!(frame.reason, Some(direct::Reason::WarmBatch)))
+            && !self.paths[Link::Rfcomm.index()].prepare
+        {
+            return Err(Error::UnsupportedFeature);
+        }
+        if (frame.turbo.is_some() || frame.kind == direct::Kind::DirectGo
+            || matches!(
+                frame.reason,
+                Some(direct::Reason::GoReady | direct::Reason::GoSkip)
+            ))
+            && !self.paths[Link::Rfcomm.index()].android_go
+        {
+            return Err(Error::UnsupportedFeature);
+        }
         if !frame.kind.can_send(sender) {
             return Err(Error::Direction);
         }
@@ -495,7 +534,7 @@ impl Session {
                 },
             ) => {
                 self.check_binding(&binding_id)?;
-                if link == Link::Rfcomm && self.direct_ready() {
+                if link == Link::Rfcomm && self.paths[link.index()].ready {
                     return Err(Error::SessionMismatch);
                 }
                 if !capabilities.iter().any(|item| item == NOTIFICATION_ACK) {
@@ -508,6 +547,11 @@ impl Session {
                 });
                 let direct = minor == DIRECT_MINOR
                     && capabilities.iter().any(|item| item == direct::CAPABILITY);
+                let prepare = direct && capabilities.iter().any(|item| item == DIRECT_PREPARE);
+                let android_go = direct && capabilities.iter().any(|item| item == ANDROID_GO);
+                let pipeline = minor == DIRECT_MINOR
+                    && transfer == Some(RFCOMM_SMALL_TRANSFER)
+                    && capabilities.iter().any(|item| item == RFCOMM_PIPELINE);
                 let outgoing = Self::send(
                     link,
                     Message::HelloAck {
@@ -520,11 +564,18 @@ impl Session {
                         capabilities: self::capabilities(
                             transfer,
                             direct,
+                            prepare,
                             self.direct && capabilities.iter().any(|item| item == LAN_PAUSE),
+                            self.direct && capabilities.iter().any(|item| item == LAN_PRIORITY),
+                            self.direct && capabilities.iter().any(|item| item == LAN_BATCH),
+                            pipeline,
+                            android_go,
                         ),
                     },
                 )?;
-                self.activate(link, sender_epoch, transfer.is_some(), direct)?;
+                self.activate(link, sender_epoch, transfer.is_some(), direct, pipeline)?;
+                self.paths[link.index()].prepare = prepare;
+                self.paths[link.index()].android_go = android_go;
                 Ok(Event {
                     outgoing: Some(outgoing),
                     ..Event::default()
@@ -539,7 +590,7 @@ impl Session {
                 },
             ) => {
                 self.check_binding(&context.binding_id)?;
-                if link == Link::Rfcomm && self.direct_ready() {
+                if link == Link::Rfcomm && self.paths[link.index()].ready {
                     return Err(Error::SessionMismatch);
                 }
                 let (local_minor, local_capability) = self.proposal(link);
@@ -551,9 +602,18 @@ impl Session {
                     || !capabilities.iter().all(|item| {
                         item == NOTIFICATION_ACK
                             || Some(item.as_str()) == transfer
-                            || (self.direct && transfer == Some(LAN_TRANSFER) && item == LAN_PAUSE
+                            || (self.direct
+                                && transfer == Some(LAN_TRANSFER)
+                                && matches!(item.as_str(), LAN_PAUSE | LAN_PRIORITY | LAN_BATCH)
                                 && capabilities.iter().any(|c| c == LAN_TRANSFER))
                             || (minor == DIRECT_MINOR && item == direct::CAPABILITY)
+                            || (minor == DIRECT_MINOR
+                                && matches!(item.as_str(), DIRECT_PREPARE | ANDROID_GO)
+                                && capabilities.iter().any(|c| c == direct::CAPABILITY))
+                            || (minor == DIRECT_MINOR
+                                && item == RFCOMM_PIPELINE
+                                && transfer == Some(RFCOMM_SMALL_TRANSFER)
+                                && capabilities.iter().any(|c| c == RFCOMM_SMALL_TRANSFER))
                     })
                 {
                     return self.close_path(link, Error::UnsupportedFeature, true, None);
@@ -565,7 +625,10 @@ impl Session {
                         capabilities.iter().any(|item| item == capability)
                     }),
                     capabilities.iter().any(|item| item == direct::CAPABILITY),
+                    capabilities.iter().any(|item| item == RFCOMM_PIPELINE),
                 )?;
+                self.paths[link.index()].prepare = capabilities.iter().any(|c| c == DIRECT_PREPARE);
+                self.paths[link.index()].android_go = capabilities.iter().any(|c| c == ANDROID_GO);
                 Ok(Event::default())
             }
             (
@@ -730,6 +793,7 @@ impl Session {
         epoch: Uuid,
         transfer_ready: bool,
         direct_ready: bool,
+        rfcomm_pipeline: bool,
     ) -> Result<(), Error> {
         if epoch.is_nil() || self.retired_epochs.contains(&epoch) {
             return Err(Error::SessionMismatch);
@@ -751,6 +815,7 @@ impl Session {
             ready: true,
             transfer_ready,
             direct_ready,
+            rfcomm_pipeline,
             ..Path::default()
         };
         Ok(())
@@ -817,11 +882,26 @@ impl Session {
     }
 }
 
-fn capabilities(transfer: Option<&str>, direct: bool, pause: bool) -> Vec<String> {
+#[allow(clippy::too_many_arguments)]
+fn capabilities(
+    transfer: Option<&str>,
+    direct: bool,
+    prepare: bool,
+    pause: bool,
+    priority: bool,
+    batch: bool,
+    pipeline: bool,
+    android_go: bool,
+) -> Vec<String> {
     std::iter::once(NOTIFICATION_ACK)
         .chain(transfer)
         .chain((pause && transfer == Some(LAN_TRANSFER)).then_some(LAN_PAUSE))
+        .chain((priority && transfer == Some(LAN_TRANSFER)).then_some(LAN_PRIORITY))
+        .chain((batch && transfer == Some(LAN_TRANSFER)).then_some(LAN_BATCH))
         .chain(direct.then_some(direct::CAPABILITY))
+        .chain((direct && prepare).then_some(DIRECT_PREPARE))
+        .chain((direct && android_go).then_some(ANDROID_GO))
+        .chain((pipeline && transfer == Some(RFCOMM_SMALL_TRANSFER)).then_some(RFCOMM_PIPELINE))
         .map(str::to_owned)
         .collect()
 }

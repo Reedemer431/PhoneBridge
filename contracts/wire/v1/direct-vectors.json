@@ -1,4 +1,6 @@
 {
+  "groupReasons": ["GO_READY", "GO_SKIP"],
+  "warmReasons": ["PREPARE", "RELEASE", "WARM_BATCH", "KEEP"],
   "context": {
     "link": "RFCOMM",
     "minor": 2,

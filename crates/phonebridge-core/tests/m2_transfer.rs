@@ -4,9 +4,9 @@ use std::time::{Duration, Instant};
 
 use phonebridge_core::transfer::{
     BLUETOOTH_BATCH_LIMIT as LIMIT, BatchItem, Block, BluetoothBatch, BluetoothSource, Checkpoint,
-    CommitReceipt, Control, ControlFrame, ControlPath, DataGrants, DataPath, Direction, GrantScope,
-    ItemKind, Receive, ReceiveState, Send, SendState, Sha256, TransferError, TransferSink,
-    can_fall_back_to_bluetooth, prepare_bluetooth_batch, safe_display_name,
+    CommitReceipt, Control, ControlFrame, ControlPath, DataGrants, DataLane, DataPath, Direction,
+    GrantScope, ItemKind, Receive, ReceiveState, Send, SendState, Sha256, TransferError,
+    TransferSink, can_fall_back_to_bluetooth, prepare_bluetooth_batch, safe_display_name,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -469,6 +469,7 @@ fn data_frame_vectors_and_large_offset() {
         let path = match vector.path.as_str() {
             "LAN_CONTROL" => DataPath::LanControl,
             "LAN_DATA" => DataPath::LanData,
+            "RFCOMM_PIPELINE" => DataPath::RfcommPipeline,
             "RFCOMM" => DataPath::Rfcomm {
                 small_transfer: true,
             },
@@ -687,6 +688,61 @@ fn bluetooth_receiver_validates_complete_batch_offsets_and_written_bytes() {
 }
 
 #[test]
+fn priority_grants_are_bounded_and_isolated_per_direction() {
+    let now = Instant::now();
+    let mut grants = DataGrants::default();
+    for direction in [Direction::AndroidToWindows, Direction::WindowsToAndroid] {
+        let regular = GrantScope {
+            binding_id: "pair".into(),
+            path_id: 1,
+            android_epoch: id(1),
+            windows_epoch: id(2),
+            direction,
+            lane: DataLane::for_batch(true, false, None),
+            batch_id: id(3),
+            transfer_id: id(4),
+        };
+        let fast = GrantScope {
+            lane: DataLane::for_batch(true, false, Some(5242880)),
+            batch_id: id(5),
+            transfer_id: id(6),
+            ..regular.clone()
+        };
+        let first = grants.issue(regular.clone(), now).unwrap();
+        for conflict in [
+            GrantScope {
+                lane: DataLane::Serial,
+                ..fast.clone()
+            },
+            GrantScope {
+                batch_id: regular.batch_id,
+                ..fast.clone()
+            },
+            GrantScope {
+                lane: DataLane::Regular,
+                ..fast.clone()
+            },
+            GrantScope {
+                transfer_id: regular.transfer_id,
+                ..fast.clone()
+            },
+        ] {
+            assert!(matches!(
+                grants.issue(conflict, now),
+                Err(TransferError::QueueFull)
+            ));
+        }
+        let second = grants.issue(fast.clone(), now).unwrap();
+        assert!(grants.consume(&fast, &first.token, now).is_err());
+        grants.consume(&fast, &second.token, now).unwrap();
+        grants.consume(&regular, &first.token, now).unwrap();
+        grants.revoke_item(direction, fast.transfer_id);
+        assert!(!grants.is_active(&fast) && grants.is_active(&regular));
+        assert!(grants.issue(fast, now).is_ok());
+    }
+}
+
+#[test]
 fn grant_is_single_use_and_scoped_to_binding_direction_path_and_epochs() {
     let now = Instant::now();
     let phone_to_pc = GrantScope {
@@ -695,6 +751,7 @@ fn grant_is_single_use_and_scoped_to_binding_direction_path_and_epochs() {
         android_epoch: id(1),
         windows_epoch: id(2),
         direction: Direction::AndroidToWindows,
+        lane: DataLane::Serial,
         batch_id: id(4),
         transfer_id: id(5),
     };

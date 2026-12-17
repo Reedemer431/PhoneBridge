@@ -32,18 +32,31 @@ def validate(frame, context):
     kind = frame["type"]
     if kind == "DIRECT_REQUEST":
         require(frame.keys() == common | {"reason"} and direction == (phone, pc))
-        require(frame["reason"] in {"LARGE_BATCH", "PAUSED_BATCH", "USER"})
+        reasons = {"LARGE_BATCH", "PAUSED_BATCH", "USER"}
+        if "DIRECT_PREPARE_V1" in context["capabilities"]:
+            reasons.update(("PREPARE", "RELEASE", "WARM_BATCH", "KEEP"))
+        if "DIRECT_ANDROID_GO_5G_V1" in context["capabilities"]:
+            reasons.update(("GO_READY", "GO_SKIP"))
+        require(frame["reason"] in reasons)
     elif kind == "DIRECT_END":
         require(frame.keys() == common | {"code"} and direction in {(pc, phone), (phone, pc)})
         require(frame["code"] in {"CLOSED", "IDLE", "EXPIRED", "BUSY", "NO_ADAPTER",
                 "WIFI_OFF", "LEGACY_UNSUPPORTED", "JOIN_DECLINED", "JOIN_UNAVAILABLE",
                 "PERMISSION_REQUIRED", "AUTH_FAILED", "LINK_LOST"})
     else:
-        require(kind == "DIRECT_OFFER" and direction == (pc, phone))
-        require(frame.keys() == common | {"ssid", "passphrase", "ttlSeconds", "candidates"})
+        require(kind in ("DIRECT_OFFER", "DIRECT_GO") and direction == (pc, phone))
+        keys = common | {"ssid", "passphrase", "ttlSeconds"}
+        if kind == "DIRECT_GO" or "turbo" in frame:
+            require("DIRECT_ANDROID_GO_5G_V1" in context["capabilities"])
+        if "turbo" in frame:
+            require(frame["turbo"] is True)
+            keys.add("turbo")
+        require(frame.keys() == (keys if kind == "DIRECT_GO" else keys | {"candidates"}))
         require(re.fullmatch(r"DIRECT-PB-[0-9a-f]{12}", frame["ssid"]))
         require(re.fullmatch(r"[A-Za-z0-9_-]{32}", frame["passphrase"]))
         require(type(frame["ttlSeconds"]) is int and frame["ttlSeconds"] == 120)
+        if kind == "DIRECT_GO":
+            return
         candidates = frame["candidates"]
         require(isinstance(candidates, list) and 1 <= len(candidates) <= 4)
         subnet = ipaddress.IPv4Network(context["goPrefix"])
@@ -64,6 +77,33 @@ def main():
     vectors = json.loads(Path(__file__).with_name("direct-vectors.json").read_text("utf-8"),
                          object_pairs_hook=unique_keys)
     frames, context = vectors["frames"], vectors["context"]
+    extended = dict(context, capabilities=context["capabilities"] + ["DIRECT_ANDROID_GO_5G_V1"])
+    go = dict(frames["offer"], type="DIRECT_GO")
+    del go["candidates"]
+    for new in [go, dict(go, turbo=True), dict(frames["offer"], turbo=True)] + [
+            dict(frames["request"], reason=r) for r in vectors["groupReasons"]]:
+        validate(new, extended)
+        try:
+            validate(new, context)
+        except ValueError:
+            continue
+        raise AssertionError("unnegotiated Android GO")
+    for bad in (dict(go, candidates=[]), dict(go, turbo=False), dict(go, turbo=1),
+                dict(go, ttlSeconds=121), dict(frames["request"], turbo=True)):
+        try:
+            validate(bad, extended)
+        except ValueError:
+            continue
+        raise AssertionError("invalid Android GO")
+    for reason in vectors["warmReasons"]:
+        frame = dict(frames["request"], reason=reason)
+        validate(frame, dict(context, capabilities=context["capabilities"] + ["DIRECT_PREPARE_V1"]))
+        try:
+            validate(frame, context)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unnegotiated prewarm")
     for frame in frames.values():
         body = json.dumps(frame, separators=(",", ":")).encode("utf-8")
         require(len(body) <= 8192)

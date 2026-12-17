@@ -25,8 +25,21 @@ internal static class WindowsM3Lifecycle
     {
         try
         {
+            if (args.Length == 2 && args[1] == "--batch-only")
+            {
+                WindowsM3DirectTransfer.RunBenchmark(args[0]);
+                return 0;
+            }
+            Require(DesktopBluetooth.IsRadioFailure(new Exception()) &&
+                DesktopBluetooth.IsRadioFailure(new OperationCanceledException()) &&
+                !DesktopBluetooth.IsRadioFailure(new NullReferenceException()),
+                "A WinRT name lookup failure must be isolated without hiding application bugs");
             CheckPolicyAndTriggers();
+            CheckPhoneManualReopen();
+            CheckInterruptedBootstrap();
             CheckAuthenticationAndClock();
+            CheckCredentialsAndCooldowns(Path.Combine(args[0], "direct-stability"));
+            CheckListenerFailure(Path.Combine(args[0], "direct-stability"));
             CheckFailureMapping();
             CheckDualPathTransferSelection(Path.Combine(args[0], "dual-path"));
             WindowsM3Audio.Run(Path.Combine(args[0], "audio"));
@@ -41,11 +54,85 @@ internal static class WindowsM3Lifecycle
         }
     }
 
+    private static void CheckPhoneManualReopen()
+    {
+        foreach (bool declined in new[] { false, true })
+        using (var f = new Coordinator())
+        {
+            var hello = new WireHeader { Capabilities = DirectHello.Capabilities.Concat(
+                new[] { "DIRECT_PREPARE_V1", "DIRECT_ANDROID_GO_5G_V1" }).ToArray() };
+            string Request(long path, string reason)
+            {
+                string id = Guid.NewGuid().ToString("D");
+                f.Direct.Receive(path, new Dictionary<string, object> {
+                    ["type"] = "DIRECT_REQUEST", ["requestId"] = id, ["reason"] = reason });
+                return id;
+            }
+            f.Path(hello);
+            string first = Request(1, "USER");
+            var old = f.Platform.Current;
+            if (declined)
+                f.Direct.Receive(1, new Dictionary<string, object> {
+                    ["type"] = "DIRECT_END", ["requestId"] = first, ["code"] = "JOIN_DECLINED" });
+            else f.Direct.Enable(false);
+            Require(old.Disposals == 1, "close releases original group");
+            f.Direct.Path(new LanPathUpdate { RfcommHello = hello, PathId = 2 });
+            Request(1, "USER");
+            Request(2, "PREPARE");
+            foreach (string reason in new[] { "LARGE_BATCH", "PAUSED_BATCH", "WARM_BATCH" })
+            {
+                string blocked = Request(2, reason);
+                Require(f.EndId == blocked && f.EndCode == "CLOSED", "automatic request suppressed: " + reason);
+            }
+            Require(!f.Direct.TryTurbo(2) && f.Platform.Starts == 1, "stale USER cannot re-enable automatic work");
+            string retry = Request(2, "USER");
+            Require(f.Platform.Starts == 2 && f.State.Phase == WifiDirectPhase.NEGOTIATING,
+                "current phone USER must reopen after " + (declined ? "JOIN_DECLINED" : "desktop close"));
+            old.AddressResult.TrySetResult(IPAddress.Loopback);
+            f.Platform.Current.AddressResult.SetResult(IPAddress.Loopback);
+            Await(() => f.State.Phase == WifiDirectPhase.JOINING, "phone manual reopen offer");
+            Require(f.Messages.Count(type => type == "DIRECT_OFFER") == 1, "one live offer");
+            f.Direct.Receive(2, new Dictionary<string, object> {
+                ["type"] = "DIRECT_END", ["requestId"] = retry, ["code"] = "CLOSED" });
+            Require(f.State.Phase == WifiDirectPhase.OFF && f.Direct.TryTurbo(2),
+                "manual reopen clears suppression and previous retry delay");
+        }
+        Console.WriteLine("Phone USER after desktop close and decline verified. Stale and automatic requests stay blocked.");
+    }
+
+    private static void CheckInterruptedBootstrap()
+    {
+        foreach (string scenario in new[] { "retry", "cancel", "expired", "disabled" })
+        using (var f = new Coordinator())
+        {
+            f.Path(DirectHello);
+            f.Direct.RequestLarge();
+            var first = f.Platform.Current;
+            f.Direct.Path(new LanPathUpdate { RfcommLost = true, PathId = 1 });
+            if (scenario == "disabled") f.Direct.Enable(false);
+            if (scenario == "cancel") f.Direct.Tick(false, false);
+            f.Now = 4999;
+            f.Direct.Path(new LanPathUpdate { RfcommHello = DirectHello, PathId = 2 });
+            f.Direct.Tick(false, true);
+            Require(f.Platform.Starts == 1, "interrupted bootstrap respects cooldown");
+            f.Now = scenario == "expired" ? 120000 : 5000;
+            f.Direct.Tick(false, true);
+            Require(f.Platform.Starts == (scenario == "retry" ? 2 : 1), "bounded resume " + scenario);
+            if (scenario != "retry") continue;
+            Require(first != f.Platform.Current, "new invitation owns a fresh publisher");
+            f.Direct.Path(new LanPathUpdate { RfcommLost = true, PathId = 2 });
+            f.Direct.Path(new LanPathUpdate { RfcommHello = DirectHello, PathId = 3 });
+            f.Now = 15000;
+            f.Direct.Tick(false, true);
+            Require(f.Platform.Starts == 2, "no retry loop after repeated radio loss");
+        }
+    }
+
     private static void CheckDualPathTransferSelection(string folder)
     {
         Directory.CreateDirectory(folder);
         const int limit = 5242880;
-        foreach (int size in new[] { limit - 1, limit, limit + 1 })
+        foreach (int size in new[] { 1, 262143, 262144, limit - 1, limit, limit + 1 })
         {
             foreach (bool lanReady in new[] { false, true })
             {
@@ -57,13 +144,13 @@ internal static class WindowsM3Lifecycle
                     if (lanReady) transfer.Ready(1, Lan, bytes => { lan.Add(bytes); return 0; }, () => { });
                     transfer.Ready(2, Legacy, bytes => { radio.Add(bytes); return 0; }, () => { }, _ => true);
                     var result = transfer.Clipboard("text/plain", new byte[size]);
-                    Require(radio.Count == (size <= limit ? 1 : 0), "RFCOMM OFFER size boundary");
-                    Require(lan.Count == (size > limit && lanReady ? 1 : 0), "large batch selects LAN");
+                    Require(radio.Count == (!lanReady && size <= limit ? 1 : 0), "RFCOMM fallback only within limit");
+                    Require(lan.Count == (lanReady ? 1 : 0), "every size selects ready LAN");
                     Require(result.Accepted == (size <= limit || lanReady), "boundary result");
                 }
             }
         }
-        Console.WriteLine("RFCOMM/LAN transfer selection verified at 5,242,879 / 5,242,880 / 5,242,881 bytes.");
+        Console.WriteLine("RFCOMM/LAN transfer selection verified at 1 byte and 256 KiB / 5 MiB boundaries.");
     }
 
     private static void CheckPolicyAndTriggers()
@@ -83,6 +170,25 @@ internal static class WindowsM3Lifecycle
             Require(fixture.Direct.Enable(true).ErrorCode == UiErrorCode.DIRECT_NO_ADAPTER && !fixture.State.Supported &&
                 fixture.State.Phase == WifiDirectPhase.FAILED, "hardware error takes precedence");
             Require(fixture.Direct.Enable(false).Accepted && fixture.State.Phase == WifiDirectPhase.OFF, "idempotent close");
+        }
+        using (var fixture = new Coordinator())
+        {
+            fixture.Path(DirectHello);
+            var first = fixture.Direct.Prepare(false);
+            var second = fixture.Direct.Prepare(false);
+            Require(fixture.Platform.Starts == 1 && fixture.Messages.Count == 0, "picker has one silent GO");
+            first.Dispose();
+            Pump();
+            Require(fixture.Platform.Current.Disposals == 0, "concurrent lease still owns GO");
+            second.Dispose();
+            Pump();
+            Require(fixture.Platform.Current.Disposals == 1, "picker cancellation releases GO");
+            using (fixture.Direct.Prepare(true))
+            {
+                fixture.Now = 2000;
+                Require(fixture.Direct.TryTurbo(1) && fixture.Direct.RemainingTurboMs() == 4500, "shared budget");
+                Require(fixture.Platform.Starts == 2, "confirmed send reuses preparation");
+            }
         }
         foreach (string trigger in new[] { "known", "unknown", "paused", "manual" })
         {
@@ -139,18 +245,174 @@ internal static class WindowsM3Lifecycle
             Require(fixture.Lease.TryAuthenticate() && !fixture.Lease.TryAuthenticate(), "authenticated lease has one owner");
             fixture.Direct.Path(new LanPathUpdate { Ready = Lan, Direct = fixture.Lease });
             Require(fixture.State.Phase == WifiDirectPhase.READY, "authenticated LAN_TRANSFER route ready");
+            fixture.Direct.Path(new LanPathUpdate { RfcommLost = true, PathId = 1 });
+            Require(fixture.State.Phase == WifiDirectPhase.READY && fixture.Lease.IsReady, "radio loss keeps READY");
+            fixture.Direct.Path(new LanPathUpdate { RfcommHello = DirectHello, PathId = 2 });
+            fixture.Direct.Path(new LanPathUpdate { RfcommLost = true, PathId = 1 });
+            Require(fixture.State.Phase == WifiDirectPhase.READY && fixture.Lease.IsReady, "radio reconnect keeps READY");
             fixture.Now = 180000;
             fixture.Direct.Tick(true, false);
             Require(fixture.State.Phase == WifiDirectPhase.READY, "queued and active business keeps GO");
             fixture.Direct.Tick(false, false);
-            fixture.Now = 239999;
+            fixture.Now = 479999;
             fixture.Direct.Tick(false, false);
-            Require(fixture.State.Phase == WifiDirectPhase.READY, "59999ms idle");
-            fixture.Now = 240000;
+            Require(fixture.State.Phase == WifiDirectPhase.READY, "299999ms idle");
+            fixture.Now = 480000;
             fixture.Direct.Tick(false, false);
-            Require(fixture.State.Phase == WifiDirectPhase.OFF && !fixture.Lease.IsReady, "60000ms idle releases lease");
+            Require(fixture.State.Phase == WifiDirectPhase.OFF && !fixture.Lease.IsReady, "300000ms idle releases lease");
         }
-        Console.WriteLine("Windows coordinator: 120000ms offer, association held before READY, one authenticated owner, pending holds lease, 60000ms idle releases it.");
+        using (var fixture = new Coordinator())
+        {
+            fixture.Path(new WireHeader { Capabilities = DirectHello.Capabilities.Concat(new[] { "DIRECT_PREPARE_V1" }).ToArray() });
+            fixture.Direct.Receive(1, new Dictionary<string, object> {
+                ["type"] = "DIRECT_REQUEST", ["requestId"] = Guid.NewGuid().ToString("D"), ["reason"] = "WARM_BATCH" });
+            fixture.Platform.Current.AddressResult.SetResult(IPAddress.Loopback);
+            Await(() => fixture.State.Phase == WifiDirectPhase.JOINING, "speculative offer");
+            using (var client = new TcpClient("127.0.0.1", DirectLanLease.ListenPort))
+                Await(() => fixture.State.Phase == WifiDirectPhase.AUTHENTICATING, "speculative association");
+            fixture.Now = 1000;
+            Require(fixture.Lease.TryAuthenticate(), "speculative lease auth");
+            fixture.Direct.Path(new LanPathUpdate { Ready = Lan, Direct = fixture.Lease });
+            Require(fixture.State.Phase == WifiDirectPhase.READY, "speculative direct READY");
+            fixture.Now = 20000;
+            fixture.Direct.Tick(false, false);
+            Require(fixture.State.Phase == WifiDirectPhase.READY && fixture.Lease.IsReady,
+                "READY entered from prewarm must not be killed at 15000ms while idle");
+            fixture.Now = 300999;
+            fixture.Direct.Tick(false, false);
+            Require(fixture.State.Phase == WifiDirectPhase.READY, "speculative READY 299999ms idle");
+            fixture.Now = 301000;
+            fixture.Direct.Tick(false, false);
+            Require(fixture.State.Phase == WifiDirectPhase.OFF && !fixture.Lease.IsReady, "speculative READY 300000ms IDLE");
+            Require(fixture.Direct.TryTurbo(1), "IDLE releases without cooldown");
+        }
+        Console.WriteLine("Windows coordinator: 120000ms offer, association held before READY, one authenticated owner, pending holds lease, speculative READY survives 15000ms and recycles at 300000ms IDLE.");
+    }
+
+    private static void CheckCredentialsAndCooldowns(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        const string pcPin = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const string phonePin = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        using (var first = new Coordinator("binding-a", pcPin, phonePin))
+        using (var same = new Coordinator("binding-a", pcPin.ToUpperInvariant(), phonePin.ToUpperInvariant()))
+        using (var other = new Coordinator("binding-b", pcPin, phonePin))
+        {
+            first.Path(DirectHello); same.Path(DirectHello); other.Path(DirectHello);
+            Require(first.Direct.Enable(true).Accepted && same.Direct.Enable(true).Accepted && other.Direct.Enable(true).Accepted, "start seeded GO");
+            string ssid = first.Platform.LastSsid, pass = first.Platform.LastPassword;
+            Require(ssid == same.Platform.LastSsid && pass == same.Platform.LastPassword, "binding-scoped credentials deterministic");
+            Require(ssid != other.Platform.LastSsid && pass != other.Platform.LastPassword, "different binding uses distinct credentials");
+            Require(first.Direct.Enable(false).Accepted && first.Direct.Enable(true).Accepted, "restart after CLOSED");
+            Require(first.Platform.LastSsid == ssid && first.Platform.LastPassword == pass, "CLOSED keeps stable credentials");
+            first.Platform.Current.Failed("AUTH_FAILED");
+            Pump();
+            first.Now = 29999;
+            Require(!first.Direct.TryTurbo(1), "AUTH_FAILED holds 30000ms cooldown");
+            first.Now = 30000;
+            Require(first.Direct.TryTurbo(1), "AUTH_FAILED cooldown expires at 30000ms");
+            Require(first.Platform.LastSsid != ssid && first.Platform.LastPassword != pass, "AUTH_FAILED rotates credentials in memory");
+        }
+        using (var fixture = new Coordinator("binding-micro", pcPin, phonePin))
+        using (var transfer = new DesktopTransfer("binding-micro", 42735, () => folder, (_, __) => UiErrorCode.NONE, () => { }, (_, __) => { }, _ => { }))
+        {
+            var small = Path.Combine(folder, "micro.bin");
+            File.WriteAllBytes(small, new byte[4096]);
+            fixture.Path(DirectHello);
+            transfer.Ready(1, DirectHello, _ => 0, () => { }, _ => false);
+            transfer.LargeBatch = () => Dispatcher.CurrentDispatcher.BeginInvoke(new Action(fixture.Direct.RequestLarge));
+            transfer.TurboBudget = fixture.Direct.RemainingTurboMs;
+            transfer.TurboBatch = path => Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
+                { if (transfer.WaitingForTurbo(path) && !fixture.Direct.TryTurbo(path)) transfer.FallBack(path); }));
+            fixture.Direct.FallBack = transfer.FallBack;
+            using (fixture.Direct.Prepare(false))
+            {
+                fixture.Platform.Current.AddressResult.SetResult(IPAddress.Loopback);
+                Pump();
+                Require(transfer.Files(new[] { small }).Accepted, "micro file accepted");
+            }
+            Pump();
+            Require(fixture.Messages.Count == 0 && fixture.Platform.Current.Disposals == 1 && fixture.State.Phase == WifiDirectPhase.OFF,
+                "micro batch Prepare(false) emits zero DIRECT_OFFER/DIRECT_END");
+            Require(fixture.Direct.TryTurbo(1), "silent CLOSED leaves zero cooldown");
+            fixture.Platform.Current.Failed("JOIN_UNAVAILABLE");
+            Pump();
+            fixture.Now = 4999;
+            Require(!fixture.Direct.TryTurbo(1), "transient failure holds 5000ms cooldown");
+            fixture.Now = 5000;
+            Require(fixture.Direct.TryTurbo(1), "transient cooldown expires at 5000ms");
+        }
+        Console.WriteLine("Windows coordinator: binding-scoped deterministic credentials, AUTH_FAILED rotation, micro-batch Prepare(false) zero offer/cooldown, 0s/5s/30s cooldown tiers verified.");
+    }
+
+    private static void CheckListenerFailure(string folder)
+    {
+        foreach (var trigger in new[] { "turbo", "remote", "large", "manual", "immediate" })
+        foreach (bool busy in new[] { true, false })
+        using (var fixture = new Coordinator())
+        using (var transfer = new DesktopTransfer("fixture", 42735, () => folder, (_, __) => UiErrorCode.NONE, () => { }, (_, __) => { }, _ => { }))
+        {
+            fixture.Path(DirectHello);
+            int fallbacks = 0, radio = 0;
+            fixture.Direct.FallBack = path => { fallbacks++; transfer.FallBack(path); };
+            transfer.Ready(1, DirectHello, _ => { radio++; return 0; }, () => { }, _ => false);
+            transfer.LargeBatch = fixture.Direct.RequestLarge;
+            transfer.TurboBatch = path => fixture.Direct.TryTurbo(path);
+            var address = busy ? IPAddress.Loopback : IPAddress.Parse("192.0.2.123");
+            var blocker = new TcpListener(IPAddress.Loopback, DirectLanLease.ListenPort);
+            string id = Guid.NewGuid().ToString("D");
+            if (trigger != "immediate")
+            {
+                var warm = fixture.Direct.Prepare(false);
+                fixture.Platform.Current.AddressResult.SetResult(address);
+                Pump();
+                fixture.Now = 100;
+                Require(fixture.Direct.RemainingTurboMs() == 6500, "GO address must precede promotion");
+                warm.Dispose(); // queued release races the promotion below
+            }
+            try
+            {
+                if (busy) { blocker.ExclusiveAddressUse = true; blocker.Start(); }
+                if (trigger == "turbo")
+                    Require(transfer.Clipboard("image/png", new byte[262144]).Accepted && radio == 1 &&
+                        !transfer.WaitingForTurbo(1), "medium batch falls back immediately");
+                else if (trigger == "large")
+                {
+                    var file = Path.Combine(folder, "large.bin");
+                    using (var stream = File.Create(file)) stream.SetLength(5242881);
+                    Require(transfer.Files(new[] { file }).Accepted && radio == 0 &&
+                        transfer.Snapshot().Single().Phase == TransferPhase.PAUSED_BLUETOOTH_ONLY, "oversize stays paused");
+                }
+                else if (trigger == "manual")
+                    Require(!fixture.Direct.Enable(true).Accepted, "manual listener error reported");
+                else
+                {
+                    fixture.Direct.Receive(1, new Dictionary<string, object> {
+                        ["type"] = "DIRECT_REQUEST", ["requestId"] = id, ["reason"] = "LARGE_BATCH" });
+                    if (trigger == "immediate")
+                    {
+                        fixture.Platform.Current.AddressResult.SetResult(address);
+                        Await(() => fallbacks == 1, "immediate failure");
+                    }
+                    Require(fixture.EndId == id, "end must match the remote request");
+                }
+                Require(fallbacks == 1 && fixture.Platform.Current.Disposals == 1 &&
+                    fixture.Messages.SequenceEqual(new[] { "DIRECT_END" }) &&
+                    fixture.EndCode == (busy ? "BUSY" : "JOIN_UNAVAILABLE"), "single listener failure cleanup: " + trigger);
+            }
+            finally { blocker.Stop(); }
+            var stale = fixture.Platform.Current;
+            fixture.Now += 4999;
+            Require(!fixture.Direct.TryTurbo(1), "published failure cooldown");
+            fixture.Now++;
+            Require(fixture.Direct.TryTurbo(1), "retry after 5 seconds");
+            stale.Failed("LEGACY_UNSUPPORTED");
+            fixture.Platform.Current.AddressResult.SetResult(IPAddress.Loopback);
+            Await(() => fixture.State.Phase == WifiDirectPhase.JOINING, "recovered listener");
+            Require(fallbacks == 1 && stale.Disposals == 1 && fixture.Messages.Count == 2 &&
+                fixture.Messages.Last() == "DIRECT_OFFER", "old failure and release cannot end retry");
+        }
+        Console.WriteLine("Immediate and four deferred triggers: busy/missing address, single cleanup, route fallback and retry verified.");
     }
 
     private static void CheckFailureMapping()
@@ -181,12 +443,24 @@ internal static class WindowsM3Lifecycle
         internal readonly Platform Platform = new Platform();
         internal readonly DesktopDirect Direct;
         internal readonly List<string> Messages = new List<string>();
+        internal string EndId, EndCode;
         internal WifiDirectState State => Direct.Snapshot();
 
-        internal Coordinator()
+        internal Coordinator(string binding = "fixture", string pcPinHex = null, string androidPinHex = null)
         {
-            Direct = new DesktopDirect(Dispatcher.CurrentDispatcher, "fixture", (path, frame) =>
-            { Messages.Add(WireHeader.Read(frame).Type); return 0; }, (client, lease) => Lease = lease, () => { }, () => Now, Platform);
+            Direct = new DesktopDirect(Dispatcher.CurrentDispatcher, binding, (path, frame) =>
+            {
+                var type = WireHeader.Read(frame).Type;
+                Messages.Add(type);
+                if (type == "DIRECT_END")
+                {
+                    var end = TransferMessage.Read(frame);
+                    EndId = end.Text("requestId");
+                    EndCode = end.Text("code");
+                }
+                return 0;
+            }, (client, lease) => Lease = lease, () => { }, () => Now, Platform,
+                pcPinHex, androidPinHex);
         }
 
         internal void Path(WireHeader hello) => Direct.Path(new LanPathUpdate { RfcommHello = hello, PathId = 1 });
@@ -199,11 +473,15 @@ internal static class WindowsM3Lifecycle
         internal string Hardware;
         internal int Starts;
         internal Group Current;
+        internal string LastSsid;
+        internal string LastPassword;
         public string HardwareError() => Hardware;
         public IDesktopDirectGroup Start(string ssid, string password, Action<string> failed)
         {
             Require(ssid.StartsWith("DIRECT-PB-") && ssid.Length == 22 && password.Length == 32, "synthetic credential shape");
             Starts++;
+            LastSsid = ssid;
+            LastPassword = password;
             return Current = new Group(failed);
         }
     }

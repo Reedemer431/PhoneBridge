@@ -402,16 +402,26 @@ namespace PhoneBridge.Interop
                     direct = new DesktopDirect(_dispatcher, binding.BindingId, receiver.QueueDirect, (client, lease) =>
                     {
                         if (IsCurrent(generation)) receiver.Run(client, _identity, PairFrame.FromHex(binding.AndroidPin), lease);
-                    }, Publish, platform: _directPlatform);
+                    }, Publish, platform: _directPlatform,
+                        pcPinHex: PairFrame.Hex(_identity.Fingerprint), androidPinHex: binding.AndroidPin);
                     _direct = direct;
                     _transfers.Preferences = _preferences;
                     _transfers.LargeBatch = () => PostTransfer(generation, direct.RequestLarge);
-                    _transfers.AudioActive = () => _audio.Snapshot().Actual == AudioActualState.PLAYING_READY;
+                    var transfers = _transfers;
+                    direct.FallBack = transfers.FallBack;
+                    transfers.DirectUsed = () => PostTransfer(generation, direct.TransferStarted);
+                    transfers.TurboBudget = () => _dispatcher.CheckAccess() ? direct.RemainingTurboMs() :
+                        _dispatcher.Invoke(direct.RemainingTurboMs);
+                    transfers.TurboBatch = path => PostTransfer(generation, () =>
+                    {
+                        if (transfers.WaitingForTurbo(path) && !direct.TryTurbo(path)) transfers.FallBack(path);
+                    });
+                    transfers.AudioActive = () => _audio.PlaybackActive;
                     PostTransfer(generation, () =>
                     {
                         _audio.Bind(binding.BindingId);
                         _preferences.Bind(binding.BindingId);
-                        LookupPhoneName(binding.BindingId, generation);
+                        _ = LookupPhoneName(binding.BindingId, generation);
                         Publish();
                     });
                 }
@@ -442,7 +452,12 @@ namespace PhoneBridge.Interop
             if (update.RfcommHello != null || update.RfcommLost || update.IncompleteDirect != null)
             {
                 if (update.RfcommHello != null) _rfcommReady = update.PathId;
-                else if (update.RfcommLost && _rfcommReady == update.PathId) _rfcommReady = 0;
+                else if (update.RfcommLost && _rfcommReady == update.PathId)
+                {
+                    _rfcommReady = 0;
+                    _bluetooth?.Lost(update.PathId, () => IsCurrent(generation) && !_manuallyDisconnected &&
+                        _rfcommReady == 0 && update.ConnectionEpoch == receiver.ConnectionEpoch);
+                }
                 _direct?.Path(update);
                 Publish();
                 return;
@@ -464,12 +479,18 @@ namespace PhoneBridge.Interop
             _audio.RefreshMixer();
             if (!_manuallyDisconnected && DateTime.UtcNow >= _nextNameLookup)
             {
+                string binding;
+                long generation;
                 lock (_routing)
-                    if (_binding?.Confirmed == true && _audio.HasAssociation(_binding.BindingId))
-                        LookupPhoneName(_binding.BindingId, _generation);
+                {
+                    binding = _binding?.Confirmed == true ? _binding.BindingId : null;
+                    generation = _generation;
+                }
+                if (binding != null && _audio.HasAssociation(binding))
+                    _ = LookupPhoneName(binding, generation);
             }
             var transfers = CurrentTransfers();
-            _direct?.Tick(transfers?.HasPending() == true, transfers?.HasPaused() == true);
+            _direct?.Tick(transfers?.HasDirectWork() == true, transfers?.HasPaused() == true);
             if (_pairing.Window != null || _pairing.HasPrepared) Publish();
         }
 
@@ -526,7 +547,7 @@ namespace PhoneBridge.Interop
 
         private static NetworkInterface[] LanInterfaces() =>
             NetworkInterface.GetAllNetworkInterfaces().Where(nic => nic.OperationalStatus == OperationalStatus.Up &&
-                !DesktopDirectPlatform.IsDirectInterface(nic) &&
+                !DesktopDirectPlatform.IsDirectInterface(nic) && !DesktopPhoneGroup.Reserved(nic) &&
                 nic.Supports(NetworkInterfaceComponent.IPv4) &&
                 (nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ||
                  nic.NetworkInterfaceType == NetworkInterfaceType.Ethernet ||
@@ -678,8 +699,17 @@ namespace PhoneBridge.Interop
 
         private DesktopTransfer CurrentTransfers() { lock (_routing) return _transfers; }
 
-        public UiCommandResult SendFiles(string[] sourceRefs) =>
-            CurrentTransfers()?.Files(sourceRefs) ?? DesktopTransfer.Failure(UiErrorCode.DEVICE_UNBOUND);
+        public IDisposable PrepareSend(bool confirmed)
+        {
+            if (!_dispatcher.CheckAccess()) return _dispatcher.Invoke(() => PrepareSend(confirmed));
+            return _manuallyDisconnected ? null : _direct?.Prepare(confirmed);
+        }
+
+        public UiCommandResult SendFiles(string[] sourceRefs)
+        {
+            using (var warm = PrepareSend(false))
+                return CurrentTransfers()?.Files(sourceRefs) ?? DesktopTransfer.Failure(UiErrorCode.DEVICE_UNBOUND);
+        }
         public UiCommandResult SendArchive(ExplorerArchive archive) =>
             CurrentTransfers()?.Files(new[] { archive.FilePath }, archive) ?? DesktopTransfer.Failure(UiErrorCode.DEVICE_UNBOUND);
         public UiCommandResult SendFilesWithBatchSizes(string[] sourceRefs, long?[] knownSizes) => SendFiles(sourceRefs);
@@ -689,7 +719,7 @@ namespace PhoneBridge.Interop
             if (!_dispatcher.CheckAccess()) return _dispatcher.Invoke(SendClipboard);
             var service = CurrentTransfers();
             if (service == null) return DesktopTransfer.Failure(UiErrorCode.DEVICE_UNBOUND);
-            return service.CanSend() ?? DesktopTransferClipboard.Read(service);
+            return service.CanSend() ?? DesktopTransferClipboard.Read(service, () => PrepareSend(false));
         }
 
         public UiCommandResult PauseTransfer(string transferId, bool paused) =>
@@ -701,24 +731,27 @@ namespace PhoneBridge.Interop
         public UiCommandResult DeleteTransferRecord(string transferId) =>
             CurrentTransfers()?.DeleteRecord(transferId) ?? DesktopTransfer.Failure(UiErrorCode.DEVICE_UNBOUND);
 
-        private async void LookupPhoneName(string binding, long generation)
+        private async Task LookupPhoneName(string binding, long generation)
         {
             _nextNameLookup = DateTime.UtcNow.AddMinutes(1);
             long revision = ++_nameRevision;
             if (!UInt64.TryParse(_audio.VerifiedAddress, System.Globalization.NumberStyles.HexNumber,
                 System.Globalization.CultureInfo.InvariantCulture, out var address)) return;
+            string name;
             try
             {
                 using (var device = await Windows.Devices.Bluetooth.BluetoothDevice.FromBluetoothAddressAsync(address))
                 {
-                    if (!IsCurrent(generation) || revision != _nameRevision ||
+                    if (_manuallyDisconnected || !IsCurrent(generation) || revision != _nameRevision ||
                         device?.DeviceInformation.Pairing.IsPaired != true ||
                         address.ToString("x12") != _audio.VerifiedAddress) return;
-                    _preferences.Observe(binding, device.Name);
-                    Publish();
+                    name = device.Name;
                 }
             }
-            catch (Exception e) when (DesktopBluetooth.IsUnavailable(e) || e is OperationCanceledException) { }
+            catch (Exception e) when (DesktopBluetooth.IsRadioFailure(e)) { return; }
+            if (String.IsNullOrWhiteSpace(name)) return;
+            _preferences.Observe(binding, name);
+            Publish();
         }
 
         public string ReceiveDirectory => _preferences.DirectoryPath;

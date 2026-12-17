@@ -109,6 +109,24 @@ class PhoneBridgeUiViewModelTest {
     }
 
     @Test
+    fun dualLinksDistinguishNotificationAndTransferRoutes() {
+        val lan = LinkState(
+            mode = LinkMode.LAN_FULL, bluetoothStandbyReady = true,
+            activeCapabilities = listOf("NOTIFICATION_ACK", "LAN_TRANSFER")
+        )
+        assertEquals("蓝牙同步通知 · 文件与剪贴板走局域网", lan.statusBanner)
+        val ready = WifiDirectState(phase = WifiDirectPhase.READY)
+        assertEquals("蓝牙同步通知 · 文件与剪贴板走无线直连", lan.copy(direct = ready).statusBanner)
+        assertTrue(ready.statusSummary.contains("5 分钟"))
+        val joining = LinkState(
+            mode = LinkMode.BLUETOOTH_ONLY, direct = WifiDirectState(phase = WifiDirectPhase.JOINING),
+            activeCapabilities = listOf("NOTIFICATION_ACK", "RFCOMM_SMALL_TRANSFER", "WIFI_DIRECT_BOOTSTRAP")
+        )
+        assertTrue(joining.statusBanner.contains("6.5 秒"))
+        assertFalse(joining.copy(activeCapabilities = listOf("NOTIFICATION_ACK")).statusBanner.contains("6.5 秒"))
+    }
+
+    @Test
     fun planBBluetoothAllowsUpTo5MiBAndRejects5MiBPlus1() = runTest {
         val controller = createController(this)
         controller.applyScenario(AndroidPrototypeScenario.BLUETOOTH_SMALL_TRANSFER_READY)
@@ -120,7 +138,7 @@ class PhoneBridgeUiViewModelTest {
         assertTrue(state.canSendFile)
         assertTrue(state.canSendClipboard)
         assertEquals("蓝牙支持 ≤5 MiB，大文件可用局域网或无线直连", state.fileActionSubtitle)
-        assertEquals("文字或 ≤5 MB 截图", state.clipboardActionSubtitle)
+        assertEquals("文字或截图合计 ≤5 MiB", state.clipboardActionSubtitle)
         assertFalse(state.showOperationFeedback)
 
         // In-flight paused >5 MiB LAN batch MUST have reason=LAN_REQUIRED
@@ -143,7 +161,7 @@ class PhoneBridgeUiViewModelTest {
         assertTrue(controller.uiState.value.showOperationFeedback)
         assertFalse(controller.uiState.value.operationFeedbackAccepted)
         assertEquals(UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED, controller.uiState.value.operationFeedbackErrorCode)
-        assertEquals("本次发送超过 5 MB，需局域网连接", controller.uiState.value.operationFeedbackMessage)
+        assertEquals("本次发送超过 5 MiB，需局域网连接", controller.uiState.value.operationFeedbackMessage)
 
         // Clipboard exact 5 MiB PNG succeeds; 5 MiB+1 fails with inline feedback
         controller.setSimulatedClipboardMode(SimulatedClipboardMode.NORMAL_PNG_SMALL)
@@ -154,7 +172,7 @@ class PhoneBridgeUiViewModelTest {
         assertFalse(clipOver.accepted)
         assertEquals(UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED, clipOver.errorCode)
         assertTrue(controller.uiState.value.showOperationFeedback)
-        assertEquals("本次发送超过 5 MB，需局域网连接", controller.uiState.value.operationFeedbackMessage)
+        assertEquals("本次发送超过 5 MiB，需局域网连接", controller.uiState.value.operationFeedbackMessage)
     }
 
     @Test
@@ -169,7 +187,7 @@ class PhoneBridgeUiViewModelTest {
         assertEquals("当前为蓝牙连接，仅同步通知（对端尚不支持蓝牙文件与剪贴板传输）", initial.bluetoothBannerText)
         assertEquals("对端尚不支持蓝牙文件传输", initial.fileActionSubtitle)
         assertEquals("对端尚不支持蓝牙剪贴板", initial.clipboardActionSubtitle)
-        assertFalse(initial.fileActionSubtitle.contains("5 MB"))
+        assertFalse(initial.fileActionSubtitle.contains("5 MiB"))
         assertFalse(initial.showOperationFeedback)
 
         val fileRes = controller.sendFiles(listOf("content://example.files/small.txt"), listOf(1024L))
@@ -1070,6 +1088,16 @@ class PhoneBridgeUiViewModelTest {
         )
         assertTrue(com.phonebridge.feature.ui.viewmodel.AndroidDerivedUiState(snapshot = deniedSnapshot).showNotificationAccessQuickActions)
         assertFalse(com.phonebridge.feature.ui.viewmodel.AndroidDerivedUiState(snapshot = deniedSnapshot.copy(hostConnected = false)).showNotificationAccessQuickActions)
+    }
+
+    @Test
+    fun pulseDialTicksAlignWithMarkerAndStayUnlitAtZero() {
+        assertFalse(com.phonebridge.feature.ui.ui.isDialTickLit(0, 0f))
+        assertFalse(com.phonebridge.feature.ui.ui.isDialTickLit(1, 0f))
+        assertTrue(com.phonebridge.feature.ui.ui.isDialTickLit(0, 0.37f))
+        assertTrue(com.phonebridge.feature.ui.ui.isDialTickLit(37, 0.37f))
+        assertFalse(com.phonebridge.feature.ui.ui.isDialTickLit(38, 0.37f))
+        assertTrue(com.phonebridge.feature.ui.ui.isDialTickLit(100, 1.0f))
     }
 
     private class FakeConnectedLiveAndroidGateway(

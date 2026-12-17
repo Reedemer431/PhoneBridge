@@ -30,7 +30,7 @@ internal class PhoneLanLink(
     private val context: Context,
     private val identity: (String) -> LanIdentity,
     private val networks: LocalNetworks,
-    private val openWifiPrompt: ((Boolean) -> Unit) -> Closeable,
+    private val openWifiPrompt: (Boolean, (Boolean) -> Unit) -> Closeable,
     private val recoveredConfirmation: () -> Unit,
     private val ready: (PhoneRoute?) -> Unit,
     private val metrics: (LanMetrics) -> Unit,
@@ -351,6 +351,12 @@ internal class PhoneLanLink(
     }
 
     fun requestDirect(reason: String) { direct?.request(reason) }
+
+    fun preparePicker() = if (manuallyDisconnected) null else direct?.preparePicker()
+    fun warm() { if (!manuallyDisconnected) direct?.warm() }
+    fun warmStart() = direct?.warmStart()
+
+    fun requestTurbo(fallback: () -> Unit) { direct?.requestTurbo(fallback) ?: fallback() }
 
     fun enqueue(notification: ForwardedNotification, expectedBinding: String? = null): Int = synchronized(gate) {
         if (expectedBinding != null && decision?.tuple?.bindingId != expectedBinding) return -8

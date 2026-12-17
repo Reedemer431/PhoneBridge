@@ -73,6 +73,7 @@ fun PhoneBridgePrototypeApp(
     setupStep: SetupStep? = null,
     onSetupStepChange: ((SetupStep?) -> Unit)? = null,
     onRequestMissingPermissions: () -> Unit = {},
+    currentVersion: String = "",
     onOpenUserGuide: (() -> Unit)? = null,
     notificationTestStatus: NotificationTestStatus = NotificationTestStatus(),
     onNotificationTest: ((String?) -> Unit)? = null,
@@ -174,7 +175,7 @@ fun PhoneBridgePrototypeApp(
                         ) { direct = true }
                         AndroidNavTab.TRANSFERS -> TransferTimeline(uiState, controller,
                             SendActions(onPickFilesRequested, onPickMediaRequested) { controller.sendCurrentClipboard() })
-                        else -> Hub(uiState, controller, { panel = it }, { direct = true }, appearance::select,
+                        else -> Hub(currentVersion, uiState, controller, { panel = it }, { direct = true }, appearance::select,
                             bootEnabled, onBootEnabledChange, onOpenUserGuide,
                             onSetupStepChange?.let { change -> { change(SetupStep.PERMISSIONS) } },
                             renameComputer = { renaming = true },
@@ -663,6 +664,11 @@ internal fun TransferItemRow(
 ) {
     val palette = LocalPhoneBridgePalette.current
     val pct = tx.displayPercent
+    val batchSummary = if (tx.batchCount < 2) null else buildString {
+        append("已完成 ${tx.batchCompleted}/${tx.batchCount} 项 · ${formatBytes(tx.batchBytes)}")
+        tx.batchTotal?.let { append(" / ${formatBytes(it)}") }
+        tx.batchElapsedMs?.let { append(" · 共 ${"%.1f".format(it / 1000.0)} 秒") }
+    }
 
     Box(
         modifier = Modifier
@@ -694,7 +700,7 @@ internal fun TransferItemRow(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${formatBytes(tx.totalBytes ?: tx.bytesTransferred)} · ${tx.completedOutcomeText}",
+                            text = listOfNotNull("${formatBytes(tx.totalBytes ?: tx.bytesTransferred)} · ${tx.completedOutcomeText}", batchSummary).joinToString("\n"),
                             color = palette.textSecondary,
                             fontSize = 11.sp
                         )
@@ -764,6 +770,7 @@ internal fun TransferItemRow(
 
                 Spacer(Modifier.height(8.dp))
 
+                batchSummary?.let { Text(it, color = palette.textSecondary, fontSize = 12.sp) }
                 val active = tx.phase == TransferPhase.IN_PROGRESS
                 val sizeText = tx.totalBytes?.let { "${formatBytes(tx.bytesTransferred)} / ${formatBytes(it)}" }
                     ?: "已传 ${formatBytes(tx.bytesTransferred)}"
@@ -775,29 +782,33 @@ internal fun TransferItemRow(
                     }
                 }
                 Spacer(Modifier.height(5.dp))
-                val bar = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                val bar = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape)
                 val tint = when (tx.phase) {
                     TransferPhase.FAILED -> palette.errorFg
                     TransferPhase.PAUSED_BLUETOOTH_ONLY, TransferPhase.PAUSED_DISCONNECTED -> palette.warningFg
                     else -> palette.accentText
                 }
-                if (active && (tx.totalBytes == null || tx.checkingPrefix)) {
-                    LinearProgressIndicator(modifier = bar, color = tint, trackColor = palette.borderHairline)
-                } else {
-                    LinearProgressIndicator(progress = { tx.progressFraction }, modifier = bar,
-                        color = tint, trackColor = palette.borderHairline)
+                key(tx.id) {
+                    TransferProgressBar(
+                        fraction = if (active && (tx.totalBytes == null || tx.checkingPrefix)) null else tx.progressFraction,
+                        color = tint,
+                        trackColor = palette.borderHairline,
+                        modifier = bar,
+                    )
                 }
                 if (active) {
                     val details = buildList {
                         tx.transportLabel?.let { add(it) }
                         when {
                             tx.userPaused -> add("已暂停")
-                            tx.checkingPrefix -> add("正在校验已传的 ${formatBytes(tx.bytesTransferred)}")
+                            tx.verifying -> add("正在校验文件")
+                            tx.checkingPrefix -> add("正在恢复传输 · 校验已传的 ${formatBytes(tx.bytesTransferred)}")
                             tx.totalBytes == tx.bytesTransferred -> add("等待校验完成")
                             tx.bytesPerSecond > 0 -> {
                                 add("${formatBytes(tx.bytesPerSecond)}/s")
-                                tx.totalBytes?.let { total ->
-                                    val seconds = kotlin.math.ceil((total - tx.bytesTransferred).coerceAtLeast(0L).toDouble() / tx.bytesPerSecond).toLong()
+                                (if (tx.batchCount > 1) tx.batchTotal else tx.totalBytes)?.let { total ->
+                                    val sent = if (tx.batchCount > 1) tx.batchBytes else tx.bytesTransferred
+                                    val seconds = kotlin.math.ceil((total - sent).coerceAtLeast(0L).toDouble() / tx.bytesPerSecond).toLong()
                                     add(if (seconds >= 60) "约剩 ${seconds / 60} 分 ${seconds % 60} 秒" else "约剩 $seconds 秒")
                                 }
                             }

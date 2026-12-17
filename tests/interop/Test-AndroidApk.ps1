@@ -89,7 +89,7 @@ try {
         $wanted = @{}
         if ($RequireTransfer) { $wanted = @{
             'Lorg/phonebridge/m0/MainActivity;' = @('onNewIntent', 'handleDrop', 'openSystemPermission', 'openNotificationAccess', 'openAppDetailsSettings', 'openAppListSettings')
-            'Lorg/phonebridge/m0/SendToComputerActivity;' = @('onCreate', 'handleShare', 'handleProcessText', 'handleOverlayDrop')
+            'Lorg/phonebridge/m0/SendToComputerActivity;' = @('onCreate', 'handleShare', 'handleProcessText', 'handleOverlayDrop', 'openPanel', 'onActivityResult', 'finishQuietly')
             'Lorg/phonebridge/m0/DropCapsuleOverlay;' = @('start', 'stop', 'handleDrop')
             'Lorg/phonebridge/m0/AndroidLiveGateway;' = @('sendFiles', 'sendCurrentClipboard', 'cancelTransfer', 'captureAndSubmitShareAsync', 'setDropCapsuleEnabled')
             'Lorg/phonebridge/platform/NativeSession;' = @('createTransferV1', 'queueTransferFrameV1')
@@ -106,7 +106,10 @@ try {
             'Lorg/phonebridge/m0/DirectWifiPrompt;',
             'Lorg/phonebridge/m0/NotificationDeliveryTest;'
         )
-        $inspectClasses = $noLargeIconClasses + 'Lorg/phonebridge/m0/ComputerShare;'
+        $gatewayClass = 'Lorg/phonebridge/m0/AndroidLiveGateway;'
+        $inspectClasses = $noLargeIconClasses + 'Lorg/phonebridge/m0/ComputerShare;' + $gatewayClass
+        $foundTransferConstructor = $false
+        $eagerTransport = $false
         $foundLongLived = $false
         $foundPerson = $false
         function Invoke-Dexdump([string[]] $Arguments, [string] $OutFile) {
@@ -144,12 +147,26 @@ try {
                         $inClass = $Matches[1]
                     } elseif ($inClass -and ($noLargeIconClasses -contains $inClass) -and $line.Contains('setLargeIcon')) {
                         throw "Unexpected setLargeIcon call in $inClass."
+                    } elseif ($RequireTransfer -and $inClass -eq $gatewayClass) {
+                        # PhoneLanLink constructs PhoneTransfers. A bound reference such as
+                        # transport::warmStart would re-enter the transport lazy initializer.
+                        if ($line -match '^\s*name\s*:') { $readsTransport = $false }
+                        if ($line.Contains('AndroidLiveGateway;.getTransport:')) { $readsTransport = $true }
+                        if ($line.Contains('PhoneTransfers;.<init>:')) {
+                            if ($readsTransport) { $eagerTransport = $true }
+                            $foundTransferConstructor = $true
+                        }
                     } elseif ($inClass -eq 'Lorg/phonebridge/m0/ComputerShare;') {
                         if ($line.Contains('setLongLived')) { $foundLongLived = $true }
                         if ($line.Contains('setPerson')) { $foundPerson = $true }
                     }
                 }
             }
+        }
+        if ($Production -and $RequireTransfer) {
+            if (!$foundTransferConstructor) { throw 'Cannot verify gateway transfer initialization in DEX.' }
+            if ($eagerTransport) { throw 'Recursive startup: PhoneTransfers eagerly resolves transport.' }
+            'Gateway startup verified: no eager transport lookup during PhoneTransfers construction.'
         }
         if ($Production -and (!$foundLongLived -or !$foundPerson)) {
             throw 'Missing setLongLived or setPerson in ComputerShare.'
@@ -202,7 +219,7 @@ try {
                 "upgrade=$($old.Id) $($old.Version)($($old.Code)) -> $($new.Version)($($new.Code)) cert=$($new.Cert)"
             }
         }
-        if ($badging[0] -match "^package: name='([^']+)' versionCode='(\d+)' versionName='(2\.1\.[^']+)'") {
+        if ($badging[0] -match "^package: name='([^']+)' versionCode='(\d+)' versionName='((?:2\.[1-9]|[3-9]\.\d+)[^']*)'") {
             $pkgId = $Matches[1]
             $pkgCode = $Matches[2]
             $pkgVersion = $Matches[3]
@@ -261,6 +278,8 @@ try {
                 $manifestText -notmatch ('A: android:roundIcon\([^)]*\)=@' + [regex]::Escape($launcherNewId))) {
                 throw "Manifest application/entry icon does not point to new ID $launcherNewId."
             }
+            # noHistory would destroy the transparent share owner while the system Wi-Fi panel is open.
+            $shareActivity = ($manifestText -split '(?m)^\s*E: activity\s') | Where-Object { $_ -match 'org\.phonebridge\.m0\.SendToComputerActivity' } | Select-Object -First 1
             if ($manifestText -match 'E: activity-alias' -or
                 $manifestText -notmatch 'org\.phonebridge\.m0\.SendToComputerActivity' -or
                 $manifestText -notmatch 'android\.intent\.action\.SEND"' -or
@@ -268,8 +287,8 @@ try {
                 $manifestText -notmatch 'android\.intent\.action\.PROCESS_TEXT"' -or
                 $manifestText -notmatch 'android\.permission\.WAKE_LOCK"' -or
                 $manifestText -notmatch 'android\.permission\.SYSTEM_ALERT_WINDOW"' -or
-                $manifestText -notmatch 'excludeFromRecents\([^)]*\)=\(type 0x12\)0xffffffff' -or
-                $manifestText -notmatch 'noHistory\([^)]*\)=\(type 0x12\)0xffffffff' -or
+                $shareActivity -notmatch 'excludeFromRecents\([^)]*\)=\(type 0x12\)0xffffffff' -or
+                $shareActivity -match 'noHistory\([^)]*\)=\(type 0x12\)0xffffffff' -or
                 $shortcuts -notmatch 'org\.phonebridge\.m0\.SendToComputerActivity' -or
                 $shortcuts -notmatch 'org\.phonebridge\.m0\.SEND_TO_COMPUTER') {
                 throw 'Missing SendToComputerActivity, PROCESS_TEXT, WAKE_LOCK, SYSTEM_ALERT_WINDOW or updated share-target.'

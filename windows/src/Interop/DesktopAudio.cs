@@ -24,6 +24,8 @@ namespace PhoneBridge.Interop
         private string _binding, _address, _endpoint, _output = String.Empty;
         private long _generation, _outputRevision;
         private bool _desired, _suspended, _connectionPaused, _disposed, _canSetVolume, _muted;
+        private volatile bool _playbackActive;
+        internal bool PlaybackActive => _playbackActive;
         private int _volume = 100;
         private int _retrySeconds = 2;
         private AudioActualState _actual;
@@ -113,7 +115,7 @@ namespace PhoneBridge.Interop
         {
             if (_actual != AudioActualState.PLAYING_READY) return false;
             int volume = 100;
-            bool muted = false, available = false;
+            bool muted = false, available = false, playing = false;
             try
             {
                 if (_connection?.IsOpen == true)
@@ -124,10 +126,13 @@ namespace PhoneBridge.Interop
                         update?.Invoke(session);
                         volume = Math.Max(0, Math.Min(100, (int)Math.Round(session.Volume * 100)));
                         muted = session.Muted;
+                        playing = CoreAudioOutput.IsActive(session);
                     });
                 }
             }
             catch (Exception error) when (DesktopBluetooth.IsUnavailable(error)) { }
+            // An open A2DP connection can be idle. Only use a qualified render session.
+            _playbackActive = available && playing;
             SetMixerState(available, volume, muted);
             return available;
         }
@@ -292,6 +297,7 @@ namespace PhoneBridge.Interop
         {
             if (_actual != AudioActualState.PLAYING_READY) return;
             _output = String.Empty;
+            _playbackActive = false;
             SetMixerState(false);
             _changed();
             _ = UpdateOutput();
@@ -329,6 +335,7 @@ namespace PhoneBridge.Interop
             _connection = null;
             _endpoint = null;
             _output = String.Empty;
+            _playbackActive = false;
             _canSetVolume = _muted = false;
             _volume = 100;
             if (connection == null) return;

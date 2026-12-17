@@ -2,7 +2,7 @@
 
 通知基线为 1.0。文件与剪贴板使用 [1.1 传输字段字典、数据握手与恢复](transfer.md)。
 
-可选 wire 1.2 扩展在已认证 RFCOMM 上协商 [Wi-Fi Direct 专属直连](direct.md)。常规 LAN 和原 1.0／1.1 对端继续按原能力交集工作。
+可选 wire 1.2 扩展在已认证 RFCOMM 上分别协商 `RFCOMM_PIPELINE_V1` 和 [Wi-Fi Direct 专属直连](direct.md)。常规 LAN 和原 1.0／1.1 对端继续按原能力交集工作。
 
 M1 首次扫码、八位码 SPAKE2 互认和绑定事务恢复使用独立的[配对连接](pairing.md)与[互通向量](pairing-vectors.json)。完成提交后重新建立以下业务控制连接。
 
@@ -13,7 +13,7 @@ M1 首次扫码、八位码 SPAKE2 互认和绑定事务恢复使用独立的[�
 | 偏移 | 长度 | 值 |
 | --- | --- | --- |
 | 0 | 4 | 无符号大端 N，计入种类字节及载荷，整帧长 4 + N |
-| 4 | 1 | 0x01 控制 JSON，0x02 数据块，0x03 独立 LAN 数据流暂停保活头（仅协商 `LAN_PAUSE_V1` 时有效） |
+| 4 | 1 | 0x01 控制 JSON，0x02 数据块，0x04 批内条目结束（协商 LAN_BATCH_STREAM_V1），0x03 独立 LAN 数据流暂停保活头（仅协商 `LAN_PAUSE_V1` 时有效） |
 | 5 | N − 1 | 控制帧为单个无 BOM 的 UTF-8 JSON 对象，无结束符。数据块为 16 字节 RFC 顺序 UUID、8 字节无符号大端偏移、原始数据（依路径上限见下表） |
 
 | 连接 / 种类 | 载荷字节 | 长度前缀 N |
@@ -22,7 +22,8 @@ M1 首次扫码、八位码 SPAKE2 互认和绑定事务恢复使用独立的[�
 | RFCOMM / 0x01 | UTF-8 JSON 1..8192 | 2..8193 |
 | 独立 LAN 数据流 / 0x02 | 原始数据 1..262144，另加 24 字节块头 | 26..262169 |
 | 独立 LAN 数据流 / 0x03（`LAN_PAUSE_V1`） | 零原始数据，仅 24 字节块头（当前条目 UUID + 当前偏移） | 25 |
-| 已协商的 RFCOMM 控制流 / 0x02 | 原始数据 1..8192，另加 24 字节块头 | 26..8217 |
+| 仅协商 RFCOMM_SMALL_TRANSFER / 0x02 | 原始数据 1..8192，另加 24 字节块头 | 26..8217 |
+| 同时协商 RFCOMM_PIPELINE_V1 / 0x02 | 原始数据 1..16384，另加 24 字节块头 | 26..16409 |
 
 先读四字节 N 及种类，再按路径、能力和种类校验，之后才分配／读取余下 N−1 字节。禁止在 LAN 控制流接收数据块。在 RFCOMM 上，同一 TLS 字节流可依次出现控制帧和数据帧，解码器须支持半帧和粘帧。边界处 EOF 表示流结束，帧内 EOF、非法长度、种类或 UTF-8、重复键、非法类型均拒收并关闭该路径。JSON 的大小以实际编码字节数计，截短 preview、sender 时保留完整 Unicode 字符及 otp。
 
@@ -40,13 +41,17 @@ M1 首次扫码、八位码 SPAKE2 互认和绑定事务恢复使用独立的[�
 
 v1.0 的必需能力为 `NOTIFICATION_ACK`。未知可选能力不回显。缺少必需能力或未知业务消息用 `UNSUPPORTED_FEATURE`（retryable=false）拒收；未完成握手、方向错误、绑定或 epoch 不匹配均不得产生业务事件。新次版本可增加可选字段，接收端忽略未知字段。收到陌生主版本的 HELLO 时只读稳定头，返回本端主版本的 ERROR 并关闭，任何一端均不得进入就绪态。收到陌生主版本 ERROR 时本地映射版本不兼容并关闭。绑定后自动建立并维持 RFCOMM，通知、OTP 和对应 ACK 优先使用该路径。常规 LAN 可在蓝牙不可用时接替，重连按原 ID／序号去重。高速路径就绪不拆蓝牙。手机音频由系统 A2DP 承载，开关与专属音量由 Windows 控制。握手与绑定成功后才发布对应 LinkState。
 
-能力按当前认证路径协商。可选标识 `RFCOMM_SMALL_TRANSFER` 只在 RFCOMM 的 HELLO 中提议，协商 minor ≥ 1 且双方均支持并回显后，才允许两端发起 OFFER 和交织 0x02。未协商时维持通知链路，拒绝小额传输为 UNSUPPORTED_FEATURE。M0 探针只需声明已实现能力。可选 `REVERSE_NOTIFICATION` 允许 PC 发送通知与验证码、手机回 ACK；反向业务帧的 senderEpoch 取 PC 进程代号、receiverEpoch 取手机进程代号。两方向各自维护序号、重试及去重窗口。M0 的通知闭环仍按手机 → PC 复验。
+能力按当前认证路径协商。可选标识 `RFCOMM_SMALL_TRANSFER` 只在 RFCOMM 的 HELLO 中提议，协商 minor ≥ 1 且双方均支持并回显后，才允许两端发起 OFFER 和交织 0x02。未协商时维持通知链路，拒绝小额传输为 UNSUPPORTED_FEATURE。仅 wire 1.2 的 RFCOMM 可再提议 `RFCOMM_PIPELINE_V1`。只有在同一路径协商了 `RFCOMM_SMALL_TRANSFER` 且双方提议并回显流水线时才放宽数据块上限。直连能力单独协商。旧端未回显时维持 8 KiB 单块停等，1.0 与 1.1 向量不变。M0 探针只需声明已实现能力。可选 `REVERSE_NOTIFICATION` 允许 PC 发送通知与验证码、手机回 ACK；反向业务帧的 senderEpoch 取 PC 进程代号、receiverEpoch 取手机进程代号。两方向各自维护序号、重试及去重窗口。M0 的通知闭环仍按手机 → PC 复验。
 
 body.appId（1..255 UTF-8 字节）、appName（1..256）和 suppressPopup（布尔）必需。sender? 最多 512 字节，preview? 最多 12288 字节，iconRef? 是已预加载的 RAM 图标引用（1..128 字节），缺图可回退。otp? 匹配 `^[0-9]{4,8}$`，为字符串，禁止整数、空串及填补位数。遮盖、过期或不确定时省略。勿扰或 suppressPopup 为真时只生成脱敏摘要。新通知才生成一次收件事件，ACK 表示登记，允许本次没有卡片。
 
 丢 ACK 时以原 messageId、seq 和 epoch 重发，可换已就绪路径。手机仅在 RAM 保留待确认项（最多 256 条、最长 60 秒），PC 以绑定和两端 epoch 为域跨路径共享最近 1024 个序号的窗口。窗口内同一对 ID／序号再次到达只回 ACK，冲突拒收，滑出窗口的旧帧丢弃。对端进程换代立即废止旧路径、待确认项和去重上下文，迟到的旧代号无效。解绑和退出清空。
 
 用户主动发起的 PhoneBridge 测试通知可携带 `body.testId`（每次生成的 UUID）。电脑首次登记后仍按原规则回 ACK。处理该测试卡片后，可用同一绑定、双端 epoch、messageId 和 seq 再发一个 ACK，附上 testId 和 popupResult（CARD_REQUESTED、DESKTOP_DND 或 PHONE_UNLOCKED）。手机只将匹配本次测试的回执用于诊断。只收到普通 ACK 时显示电脑已收件，弹窗状态未知。重复 ACK 不重复记账。
+
+仅在 minor ≥ 1 的 LAN（含已认证 Wi-Fi Direct）同时提议并回显 `LAN_TRANSFER` 与 `LAN_PRIORITY_V1` 时，允许[每方向一快一常规](transfer.md)。该能力独立于暂停、直连引导及蓝牙流水线。RFCOMM 不提议或回显该能力。缺失时保持单流。
+
+LAN_BATCH_STREAM_V1 仅在 LAN_TRANSFER 上独立交集，条目结束帧 N=25。RFCOMM 1.2 可在 WIFI_DIRECT_BOOTSTRAP 基础上独立协商 [DIRECT_ANDROID_GO_5G_V1](direct.md)，只改变组主角色和中批引导提示。也可独立协商 [DIRECT_PREPARE_V1](direct.md)。
 
 ## 双端复验
 
@@ -59,7 +64,7 @@ body.appId（1..255 UTF-8 字节）、appName（1..256）和 suppressPopup（布
 
 ## 文件与剪贴板选路
 
-每次新操作在发 OFFER 前重查当前绑定与就绪路径。已证实整批 ≤5,242,880 字节的文件及剪贴板优先使用已协商 RFCOMM_SMALL_TRANSFER 的 RFCOMM，蓝牙不可用或缺能力时可用常规 LAN。超限批次优先常规 LAN，其次按需直连，均在协商 LAN_TRANSFER 后使用独立数据流。选用 RFCOMM 时，双方直接在该流上 OFFER → ACCEPT → 0x02 → FINISH → COMMITTED。零长文件直接 FINISH。数据块须属于同路径、同绑定且已 ACCEPT 的 transferId。FINISH 校验实际长度及 SHA-256，COMMITTED 才表示发布成功。提交重试与取消裁决详见 [transfer.md](transfer.md) 与 [项目架构设计.md](../../../项目架构设计.md)。剪贴板不跨进程恢复，接收不触发反向发送。
+每次新操作在发 OFFER 前重查当前绑定与就绪路径。只要常规 LAN 或 READY 的 Wi-Fi Direct 已协商 LAN_TRANSFER，所有文件与剪贴板优先走该高速路径的独立数据流。仅蓝牙可用时，整批小于 256 KiB 直接走已协商小额传输的 RFCOMM，256 KiB 至 5 MiB（含）自动尝试直连，直连不可用、失败或等待满 6,500 ms 立即回退蓝牙。超限或总长无法证实只走高速路径。选用 RFCOMM 时，双方直接在该流上 OFFER → ACCEPT → 0x02 → FINISH → COMMITTED。零长文件直接 FINISH。数据块须属于同路径、同绑定且已 ACCEPT 的 transferId。FINISH 校验实际长度及 SHA-256，COMMITTED 才表示发布成功。提交重试与取消裁决详见 [transfer.md](transfer.md) 与 [项目架构设计.md](../../../项目架构设计.md)。剪贴板不跨进程恢复，接收不触发反向发送。
 
 ### 蓝牙整批额度
 
@@ -73,4 +78,4 @@ body.appId（1..255 UTF-8 字节）、appName（1..256）和 suppressPopup（布
 
 每个方向只有一个帧写器。每次开始新帧时先取待发的 NOTIFICATION、ACK、CANCEL、PING/PONG 和其他控制帧，再取一个已获发送额度的 0x02；已开始的帧完整写完。不得预排多个块到 socket／TLS 写队列。CANCEL 立即撤销相应未发块。FINISH 仅在数据已写完后入队。控制帧不消耗数据额度。
 
-每方向跨所有批次最多 **1 个尚未获进度回执的块**。接收端每写完一块即回 PROGRESS（transferId、offset 为下一待写位置），发送端只接受对应传输单调推进的有效回执，再放行下一块。等回执及节流时仍处理控制队列。A2DP 活跃时在块间增加等待；按写入耗时、回执延迟或音频断续降低发送速率，平台侧不缓存待写块串。若发端无法观察 A2DP 状态，按音频活跃配置节流；收端也可延后数据 PROGRESS 来限制远端速率，其他控制帧继续即时派发。M3 实测满额双向传输时插入通知、取消和心跳，对照帧顺序与持续播放样本记录到卡延迟及音频断续。
+协商 `RFCOMM_PIPELINE_V1` 后，每方向跨批次最多 8 个未确认块（128 KiB）。以已写偏移减已确认偏移计算在途字节。仅在蓝牙音频实际播放时缩至 2 块并在块间微节流，已有在途块等待确认，不重发。接收端每写满 32 KiB 或写完条目即合并回传 PROGRESS。未协商则保持 8 KiB × 1，每块回执。等待额度和节流期间仍处理控制队列。详见 [传输与恢复](transfer.md)。

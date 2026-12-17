@@ -6,7 +6,7 @@
 
 **设备选择与链路显示。** Android 在未绑定时可调用 `SELECT_PAIRING_BLUETOOTH_DEVICE` 打开系统选择／关联流程。权限拒绝、取消或找不到电脑时可重试或展开 LAN 兜底，保留旧绑定。宿主以 `binding.selectedBluetoothDeviceRef` 发布本次选择的不透明本地引用，可附 `selectedBluetoothDeviceName` 供用户核对。取消选择、切换目标或结束操作清除旧引用并拒绝迟到回调。引用仅用于当前选择，提交时复核系统关联与操作代际。SUBMIT_QR_PAIRING(qrPayload, bluetoothDeviceRef?) 支持原扫码命令，优先引导蓝牙选择，无蓝牙时尝试原 LAN 候选。SUBMIT_MANUAL_PAIRING(eightDigitCode, bluetoothDeviceRef | address) 恰选一个非空定位字段，选定蓝牙后隐藏地址输入，仅 LAN 兜底要求地址。两种方式均在对应 START 授权下提交。Windows 以 `binding.bluetoothPairingAvailable` 指示当前配对服务实际开放，LAN 列表可空，各路失败分别提示。系统关联完成后仍须完成应用绑定。
 
-保留旧 link.mode 的可达性投影。M4 双路就绪时 LAN_FULL 表示高速路径可用，bluetoothStandbyReady=true 表示 RFCOMM 业务握手也已完成，展示“蓝牙已连接 · 大文件可用局域网／无线直连”。此时 activeCapabilities 对应高速路径，蓝牙能力由宿主按 RFCOMM pathId 单独核验。通知与限内批次优先蓝牙，高速路径不接管日常业务。新字段仅向支持 M4 的网关订阅方发布，旧订阅维持原字段，新命令在旧宿主返回不支持。
+保留旧 link.mode 的可达性投影。M4 双路就绪时 LAN_FULL 表示高速路径可用，bluetoothStandbyReady=true 表示 RFCOMM 业务握手也已完成，展示“蓝牙同步通知 · 文件与剪贴板走局域网／无线直连”。此时 activeCapabilities 对应高速路径，蓝牙能力由宿主按 RFCOMM pathId 单独核验。通知与 OTP 优先蓝牙，文件与剪贴板优先高速路径。新字段仅向支持 M4 的网关订阅方发布，旧订阅维持原字段，新命令在旧宿主返回不支持。
 
 | 真机修复 | 宿主与交互要求 |
 | --- | --- |
@@ -60,7 +60,7 @@ Windows 托盘与面板及 Android 面板共用 SEND_CLIPBOARD（无载荷）。
 | 发起或切换时的状态 | SEND_CLIPBOARD / SEND_FILES 的处理 |
 | --- | --- |
 | 未绑定／已绑定但无就绪路径 | 分别返回 DEVICE_UNBOUND／LINK_UNAVAILABLE（“设备未连接”）。若原绑定已被替换，终止旧操作 |
-| LAN_FULL | 双路就绪且已协商蓝牙小额能力时限内走 RFCOMM。大批或无可用蓝牙时走已协商 LAN_TRANSFER 的高速路径 |
+| LAN_FULL | 所有大小的文件和剪贴板都优先走已协商 LAN_TRANSFER 的高速路径 |
 | BLUETOOTH_ONLY，已协商 RFCOMM_SMALL_TRANSFER | 显示“当前为蓝牙连接，支持通知、剪贴板与 ≤5 MiB 文件（大文件可用局域网或无线直连）”。发送按钮可点，宿主核算整批。多选合计、单文件、UTF-8 文本或最终 PNG ≤5,242,880 字节均可发送 |
 | 仅蓝牙，已知总长超限或未知流读到第 5,242,881 个累计字节 | 可用直连时先按下文协商，蓝牙零 OFFER。无高速能力时拒绝或以 FAILED 结束整个操作，reason 为 BLUETOOTH_SIZE_LIMIT_EXCEEDED，提示“本次发送超过 5 MiB，需局域网连接”。不部分发送，不把额度按文件重置 |
 | 仅蓝牙，旧对端／探针未协商小额传输 | 点击返回 UNSUPPORTED_FEATURE，提示“对端尚不支持蓝牙文件与剪贴板传输”，保留通知能力。功能文案按实际协商结果显示 |
@@ -125,9 +125,9 @@ Windows 完成卡片仅对本机已提交的入站文件显示“打开文件”
 
 OFF → NEGOTIATING → JOINING（可能等待系统确认）→ AUTHENTICATING → READY。READY 时 link.mode=LAN_FULL 且 activeCapabilities 含 LAN_TRANSFER；此前沿用当前已认证路径。启动命令成功表示操作已受理。用户关闭立即撤销当代并返回 OFF，重复关闭幂等。失败转 FAILED 并保留可重试原因；重试产生新 ID。常规 LAN 已就绪时继续走常规 LAN，无需另开 GO。拒绝后仅经用户重试重新请求。普通快照、脱敏提示、UI 历史及诊断均不得含 SSID、口令或候选 IP／端口；直连时省略可选 peerAddress。常规 LAN、蓝牙 ≤5 MiB 和音频开关独立可用。
 
-Android 收到已认证邀请且 Wi-Fi 关闭时，无论由哪端发起，均在 JOINING 保留原邀请。应用在前台时自动打开系统 Wi-Fi 面板，在后台时通过通知进入面板。用户打开 Wi-Fi 后直接继续原邀请，系统需要入网确认时继续按系统提示操作。取消、过期、断开或常规局域网就绪会撤销等待。Android 的「正在建立」随直连状态结束，一次性操作提示自动消失。
+Windows 在正式建链时尝试开启 Wi-Fi。Android 先尝试一次开启，受限时由前台主界面或透明分享、投递页打开 Wi-Fi 面板，期间保留邀请和分享入口，面板返回后收尾。手机发起的中批在纯后台、取消或超时时回退蓝牙，其他需入网的邀请可经通知进入面板。用户打开 Wi-Fi 后直接继续原邀请，系统需要入网确认时继续按系统提示操作。取消、过期、断开或常规局域网就绪会撤销等待。Android 的「正在建立」随直连状态结束，一次性操作提示自动消失。
 
-移动数据开启时，Android 优先请求并确认可上网的蜂窝网络，再加入电脑的仅本地热点。直连期间保留蜂窝网络请求，文件仍绑定电脑热点的套接字，系统管理其他应用的默认上网网络。蜂窝网络不可用时，仅在原有网络可以保留或手机原本离线的情况下继续。检测到已有上网路径丢失时，Android 释放直连并提示 `DIRECT_INTERNET_CONFLICT`。手机使用既有的 `JOIN_UNAVAILABLE` 通知 Windows，局域网传输和原检查点可继续使用。
+移动数据开启时，Android 优先请求并确认可上网的蜂窝网络，再加入电脑的仅本地热点。直连期间保留蜂窝网络请求，文件仍绑定电脑热点的套接字，系统管理其他应用的默认上网网络。蜂窝网络不可用时，仅在原有网络可以保留或手机原本离线的情况下继续。P2P 不触发上网冲突。仅 Specifier 缺少可上网蜂窝且不支持并发 STA、原有唯一上网 Wi-Fi 丢失满 10,000 ms 时提示 `DIRECT_INTERNET_CONFLICT`，恢复即撤销。READY 后蓝牙短暂丢失不改变高速可用状态。手机使用既有的 `JOIN_UNAVAILABLE` 通知 Windows，局域网传输和原检查点可继续使用。
 
 | 平台事件／DIRECT_END.code | UI errorCode 与面板行为 |
 | --- | --- |
@@ -137,4 +137,11 @@ Android 收到已认证邀请且 Wi-Fi 关闭时，无论由哪端发起，均�
 | PERMISSION_REQUIRED / AUTH_FAILED / LINK_LOST | PERMISSION_REQUIRED / SESSION_MISMATCH / LINK_UNAVAILABLE。显示所需权限、身份核验失败或链路已断；原批保留检查点。 |
 | CLOSED / IDLE | OFF、NONE。主动关闭或空闲释放。缺少协议能力使用 UNSUPPORTED_FEATURE，未绑定命令返回 DEVICE_UNBOUND。 |
 
-仅蓝牙预检超限时仍保持整批零 OFFER。具备直连条件时提示“正在建立无线直连”，取消或失败可提示“等待直连或局域网恢复”；进度与完成始终来自已认证传输队列。[协议与时序](../wire/v1/direct.md)
+协商手机 5 GHz 组主时，建组和无线关联仍显示建链过程，只有双向认证和 HELLO 完成才显示已就绪。前台分享或投递页可直接打开系统 Wi-Fi 面板，后台中批无法引导时恢复蓝牙。
+
+仅蓝牙时，小于 256 KiB 的批次直接发送。256 KiB 至 5 MiB（含）符合条件时自动请求直连，冷启动最多等待 6,500 ms。高速先就绪就走高速，建链早败立即恢复蓝牙发送，均不展示阻塞性错误。RFCOMM_PIPELINE_V1 是该路径的可选能力。仅蓝牙预检超限或总长仍未知时保持整批零 OFFER。具备直连条件时提示“正在建立无线直连”，取消或失败可提示“等待直连或局域网恢复”。进度与完成始终来自已认证传输队列。[协议与时序](../wire/v1/direct.md)
+
+
+### 2.3 多任务与批次
+
+transfers[].batch 为可选摘要，在同方向、同 operationId 的活动条目和最后结束条目显示。count 是声明项数，completed 只计已提交项，bytes 是各项确认偏移之和，total 未知时省略。elapsedMs 仅整批结束时给出，从首项入队或接收起算，含暂停。速率、暂停、校验、建链状态仍为宿主本地显示字段。ETA 用批次剩余字节除以当前条目速度，未知总长省略。

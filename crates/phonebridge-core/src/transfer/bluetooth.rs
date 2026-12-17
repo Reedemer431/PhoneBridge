@@ -3,7 +3,7 @@ use std::io::{self, Read};
 
 use uuid::Uuid;
 
-use super::{BLUETOOTH_BATCH_LIMIT, Block, RFCOMM_BLOCK, TransferError};
+use super::{BLUETOOTH_BATCH_LIMIT, Block, DataPath, RFCOMM_BLOCK, TransferError};
 
 pub struct BluetoothSource<R> {
     pub expected_length: Option<u64>,
@@ -82,6 +82,7 @@ pub struct BatchItem {
 
 /// The receiver creates an admission ledger only after all OFFERs are available.
 pub struct BluetoothBatch {
+    block_limit: usize,
     batch_total: u64,
     written: u64,
     items: HashMap<Uuid, (u64, u64)>,
@@ -89,9 +90,19 @@ pub struct BluetoothBatch {
 
 impl BluetoothBatch {
     pub fn admit(items: &[BatchItem], negotiated: bool) -> Result<Self, TransferError> {
-        if !negotiated {
-            return Err(TransferError::UnsupportedFeature);
+        Self::admit_on(
+            items,
+            DataPath::Rfcomm {
+                small_transfer: negotiated,
+            },
+        )
+    }
+
+    pub fn admit_on(items: &[BatchItem], path: DataPath) -> Result<Self, TransferError> {
+        if !matches!(path, DataPath::Rfcomm { .. } | DataPath::RfcommPipeline) {
+            return Err(TransferError::InvalidFrame);
         }
+        let block_limit = path.block_limit()?;
         let first = items.first().ok_or(TransferError::InvalidFrame)?;
         if first.batch_id.is_nil() || first.count as usize != items.len() {
             return Err(TransferError::InvalidFrame);
@@ -123,6 +134,7 @@ impl BluetoothBatch {
             return Err(TransferError::InvalidFrame);
         }
         Ok(Self {
+            block_limit,
             batch_total: total,
             written: 0,
             items: offsets,
@@ -152,7 +164,7 @@ impl BluetoothBatch {
             .get_mut(&block.transfer_id)
             .ok_or(TransferError::InvalidFrame)?;
         let size = block.bytes.len() as u64;
-        if block.offset != *offset || size == 0 || size > RFCOMM_BLOCK as u64 {
+        if block.offset != *offset || size == 0 || size > self.block_limit as u64 {
             return Err(TransferError::InvalidFrame);
         }
         if size > *length - *offset || size > self.batch_total - self.written {

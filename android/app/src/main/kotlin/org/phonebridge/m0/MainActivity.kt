@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var liveGateway: AndroidLiveGateway
     private lateinit var controller: PhoneBridgeUiController
+    private var warmPicker: java.io.Closeable? = null
     private var filePickerBinding: String? = null
     private var filePickerMode: DataSourceMode? = null
     private val clipboardOwner = Any()
@@ -85,12 +86,17 @@ class MainActivity : ComponentActivity() {
         val mode = filePickerMode
         filePickerBinding = null
         filePickerMode = null
-        if (uris.isEmpty() || mode == null || !::controller.isInitialized) return@registerForActivityResult
-        if (uris.any { it.scheme != "content" }) {
-            Toast.makeText(this, "无法读取选中的文件。", Toast.LENGTH_SHORT).show()
-            return@registerForActivityResult
+        try {
+            if (uris.isEmpty() || mode == null || !::controller.isInitialized) return@registerForActivityResult
+            if (uris.any { it.scheme != "content" }) {
+                Toast.makeText(this, "无法读取选中的文件。", Toast.LENGTH_SHORT).show()
+                return@registerForActivityResult
+            }
+            controller.submitPickedFiles(uris.map(Uri::toString), mode, binding)
+        } finally {
+            warmPicker?.close()
+            warmPicker = null
         }
-        controller.submitPickedFiles(uris.map(Uri::toString), mode, binding)
     }
     private val companionPicker = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         if (::liveGateway.isInitialized) liveGateway.finishCompanion(it.resultCode, it.data)
@@ -165,6 +171,9 @@ class MainActivity : ComponentActivity() {
             )
             CompositionLocalProvider(LocalReceiveLocation provides storage, LocalDropCapsule provides dropCapsule) {
                 PhoneBridgePrototypeApp(
+                    currentVersion = androidx.compose.runtime.remember {
+                        packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+                    },
                     controller = controller,
                     onOpenSystemPermission = ::openSystemPermission,
                     onPickFilesRequested = { requestFiles() },
@@ -184,11 +193,6 @@ class MainActivity : ComponentActivity() {
                         bootEnabled = BootReceiver.isEnabled(this)
                     },
                 )
-            }
-        }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                liveGateway.directWifiPrompt.pending.collect { id -> if (id != null) openDirectWifiPanel(id) }
             }
         }
         lifecycleScope.launch {
@@ -269,8 +273,11 @@ class MainActivity : ComponentActivity() {
         filePickerBinding = binding
         filePickerMode = mode
         try {
+            if (mode == DataSourceMode.LIVE) warmPicker = liveGateway.preparePicker()
             filePicker.launch(types)
         } catch (_: android.content.ActivityNotFoundException) {
+            warmPicker?.close()
+            warmPicker = null
             filePickerBinding = null
             filePickerMode = null
             Toast.makeText(this, "无法打开系统文件选择器。", Toast.LENGTH_SHORT).show()
@@ -351,6 +358,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        warmPicker?.close()
         if (::liveGateway.isInitialized) liveGateway.setClipboardFocus(clipboardOwner, false)
         super.onDestroy()
     }
@@ -381,8 +389,7 @@ class MainActivity : ComponentActivity() {
                 liveGateway.notifyDropCapsuleChanged()
             }
             dropCapsuleEnabled = liveGateway.isDropCapsuleEnabled()
-            liveGateway.directWifiPrompt.resumed(wifiPromptOwner)
-            liveGateway.directWifiPrompt.pending.value?.let(::openDirectWifiPanel)
+            liveGateway.directWifiPrompt.resumed(wifiPromptOwner, ::openDirectWifiPanel)
             liveGateway.refresh()
         }
     }

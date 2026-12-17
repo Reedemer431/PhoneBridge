@@ -73,7 +73,7 @@ namespace PhoneBridge.Interop
             Put(frame, 21, 8, offset);
         }
 
-        internal static int ReadBlock(Stream input, byte[] header, byte[] guid, long offset, byte[] block, bool allowPause = false)
+        internal static int ReadBlock(Stream input, byte[] header, byte[] guid, long offset, byte[] block, bool allowPause = false, bool allowEnd = false)
         {
             int first = input.ReadByte();
             if (first < 0) return 0;
@@ -81,11 +81,13 @@ namespace PhoneBridge.Interop
             ReadExactly(input, header, 1, header.Length - 1);
             long length = Number(header, 0, 4);
             bool pause = allowPause && header[4] == 3 && length == 25;
-            if ((!pause && (header[4] != 2 || length < 26 || length > 25 + block.Length)) ||
+            bool end = allowEnd && header[4] == 4 && length == 25;
+            if ((!pause && !end && (header[4] != 2 || length < 26 || length > 25 + block.Length)) ||
                 Number(header, 21, 8) != offset)
                 throw new InvalidDataException("Invalid transfer block.");
             for (int i = 0; i < guid.Length; i++)
                 if (header[5 + i] != guid[i]) throw new InvalidDataException("Unexpected transfer identifier.");
+            if (end) return -2;
             if (pause) return -1; // negotiated pause heartbeat, not EOF
             int count = (int)length - 25;
             ReadExactly(input, block, 0, count);

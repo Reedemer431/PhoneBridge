@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -32,6 +34,10 @@ namespace PhoneBridge.Desktop.Views
         {
             ThemeManager.ApplyTheme(popupPreferences.Skin == PopupSkin.Black);
             InitializeComponent();
+            var version = UpdateChecker.Current;
+            RailVersion.Text = "PhoneBridge  " + (version.EndsWith(".0") ? version.Substring(0, version.Length - 2) : version);
+            LocalVersion.Text = "当前版本 " + version;
+            IsVisibleChanged += delegate { if (!IsVisible && Update.Visibility == Visibility.Visible) HidePanel(); };
             _viewModel = viewModel;
             _popupPreferences = popupPreferences;
             _clipboardHotKey = clipboardHotKey;
@@ -311,12 +317,63 @@ namespace PhoneBridge.Desktop.Views
         private void OpenDirectory_Click(object sender, RoutedEventArgs e) =>
             CheckPreference(_viewModel.Preferences?.OpenReceiveDirectory());
 
+        private CancellationTokenSource _checking;
+
+        private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            if (_checking != null) return;
+            RetryUpdate.Visibility = DownloadUpdate.Visibility = ReleasePage.Visibility = Visibility.Collapsed;
+            UpdateNotes.Text = UpdateDate.Text = "";
+            UpdateStatus.Text = "正在连接 GitHub 检查…";
+            using (var request = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
+            {
+                _checking = request;
+                try
+                {
+                    var token = request.Token;
+                    var release = await Task.Run(() => UpdateChecker.Check(token), token);
+                    if (_checking != request) return;
+                    token.ThrowIfCancellationRequested();
+                    var newer = UpdateChecker.Compare(release.Version, UpdateChecker.Current) > 0;
+                    var size = release.Bytes.HasValue ? string.Format(" · {0:F2} MiB", release.Bytes.Value / 1048576.0) : "";
+                    UpdateStatus.Text = newer ? "发现新版本 v" + release.Version + size : "当前已是最新版本";
+                    UpdateDate.Text = string.IsNullOrEmpty(release.Date) ? "" : "发布于 " + release.Date;
+                    UpdateNotes.Text = string.IsNullOrWhiteSpace(release.Notes)
+                        ? "请前往发布页查看更新说明。" : "更新说明\n" + release.Notes;
+                    ReleasePage.Tag = release.Page;
+                    ReleasePage.Visibility = Visibility.Visible;
+                    DownloadUpdate.Tag = release.Download;
+                    if (newer && release.Download != null) DownloadUpdate.Visibility = Visibility.Visible;
+                }
+                catch (Exception)
+                {
+                    if (_checking != request) return;
+                    UpdateStatus.Text = "无法获取正式版信息，请检查网络连接后重试。";
+                    RetryUpdate.Visibility = Visibility.Visible;
+                }
+                finally { if (_checking == request) _checking = null; }
+            }
+        }
+
+        private void OpenUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            var url = ((Button)sender).Tag as string;
+            if (!UpdateChecker.Allowed(url, sender == DownloadUpdate)) return;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception) { UpdateDate.Text = "无法打开链接，请检查默认浏览器设置。"; }
+        }
+
         private void OpenPanel_Click(object sender, RoutedEventArgs e)
         {
             switch (((Button)sender).Tag as string)
             {
                 case "Queue": ShowPanel(Queue, "全部传输"); break;
                 case "History": ShowPanel(History, "通知历史"); break;
+                case "Update":
+                    if (_checking != null) return;
+                    ShowPanel(Update, "检查更新");
+                    CheckUpdate_Click(sender, e);
+                    break;
                 case "Permissions": ShowPanel(Permissions, "权限与诊断"); break;
                 case "Shortcut": ShowPanel(Shortcut, "快捷键设置"); break;
                 case "Direct": ShowPanel(Direct, "连接详情"); break;
@@ -340,6 +397,8 @@ namespace PhoneBridge.Desktop.Views
         private void HidePanel()
         {
             if (Sheet.Visibility != Visibility.Visible) return;
+            _checking?.Cancel();
+            _checking = null;
             Sheet.Visibility = Visibility.Collapsed;
             NoteData.DataContext = null;
             PhoneAlias.Clear();
@@ -429,10 +488,13 @@ namespace PhoneBridge.Desktop.Views
             OpenFileDialog dialog = new OpenFileDialog();
             dialog.Title = "选择要发送到手机的文件";
             dialog.Multiselect = true;
-            bool? result = dialog.ShowDialog(this);
-            if (result.HasValue && result.Value && dialog.FileNames != null && dialog.FileNames.Length > 0)
+            using (var warm = _viewModel.PrepareSend())
             {
-                _viewModel.SendPickedFilesFromUi(dialog.FileNames, capturedMode, capturedBindingId);
+                bool? result = dialog.ShowDialog(this);
+                if (result.HasValue && result.Value && dialog.FileNames != null && dialog.FileNames.Length > 0)
+                {
+                    _viewModel.SendPickedFilesFromUi(dialog.FileNames, capturedMode, capturedBindingId);
+                }
             }
         }
 

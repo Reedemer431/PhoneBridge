@@ -22,6 +22,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)DesktopBluetooth.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)DesktopDirect.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)DesktopDirectPlatform.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopPhoneGroup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)DirectLanLease.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)DesktopAudio.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)DesktopAudioPlatform.cs" />

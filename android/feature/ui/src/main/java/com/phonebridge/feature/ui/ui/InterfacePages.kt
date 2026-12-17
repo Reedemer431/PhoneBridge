@@ -82,7 +82,7 @@ private fun Heading(title: String, action: String, click: () -> Unit) {
 }
 
 @Composable
-internal fun Hub(state: AndroidDerivedUiState, controller: PhoneBridgeUiController, open: (Panel) -> Unit,
+internal fun Hub(currentVersion: String, state: AndroidDerivedUiState, controller: PhoneBridgeUiController, open: (Panel) -> Unit,
                  direct: () -> Unit, selectStyle: (PhoneStyle) -> Unit, boot: Boolean, changeBoot: ((Boolean) -> Unit)?,
                  guide: (() -> Unit)?, setup: (() -> Unit)?, renameComputer: () -> Unit,
                  openSystemPermission: (String) -> Unit) {
@@ -92,6 +92,8 @@ internal fun Hub(state: AndroidDerivedUiState, controller: PhoneBridgeUiControll
     val preferences = snap.android
     val isDevice = state.selectedTab == AndroidNavTab.PAIRING
     val isSettings = state.selectedTab == AndroidNavTab.PERMISSIONS
+    var updates by remember(isSettings) { mutableStateOf(false) }
+    if (updates) UpdateSheet(currentVersion) { updates = false }
     val wifi: @Composable () -> Unit = {
         Line("无线直连", symbol = { IconChannelLan(p.accentText, 19.dp) }, click = direct) {
             Text(if (state.showWifiDirectCard) state.wifiDirectPhaseBadgeText else "未开启",
@@ -122,7 +124,7 @@ internal fun Hub(state: AndroidDerivedUiState, controller: PhoneBridgeUiControll
                         Line("开机后自动连接") { Switch(boot, changeBoot, colors = phoneBridgeSwitchColors()) }
                         Rule()
                     }
-                    Line("蓝牙备用连接", "局域网不可用时尝试蓝牙") {
+                    Line("蓝牙连接", "优先同步通知，也可在没有高速连接时传输文件与剪贴板") {
                         Switch(preferences.bluetoothBackup, { controller.setBluetoothBackup(it) }, colors = phoneBridgeSwitchColors())
                     }
                     LocalDropCapsule.current?.let { capsule ->
@@ -147,6 +149,11 @@ internal fun Hub(state: AndroidDerivedUiState, controller: PhoneBridgeUiControll
                     Line("权限管理", symbol = { IconShieldCheck(p.accentText, 19.dp) }, click = { open(Panel.PERMISSIONS) })
                     if (setup != null) { Rule(); Line("首次使用引导", click = setup) }
                     if (guide != null) { Rule(); Line("使用说明", click = guide) }
+                    if (currentVersion.isNotBlank()) {
+                        Rule()
+                        Line("检查更新", "当前版本 $currentVersion · 点击查询 GitHub 最新正式版",
+                            click = { updates = true })
+                    }
                 } }
             }
             isDevice -> {
@@ -172,8 +179,8 @@ internal fun Hub(state: AndroidDerivedUiState, controller: PhoneBridgeUiControll
                     Line("蓝牙", symbol = { IconBluetooth(p.accentText, 19.dp) }, click = { open(Panel.PAIR) }) {
                         Text(when {
                             snap.link.mode == LinkMode.BLUETOOTH_ONLY -> "使用中"
-                            !preferences.bluetoothBackup -> "备用已关闭"
-                            snap.link.bluetoothStandbyReady -> "备用就绪"
+                            snap.link.bluetoothStandbyReady -> "通知通道已连接"
+                            !preferences.bluetoothBackup -> "已关闭"
                             snap.binding.bluetoothPaired -> "已配对"
                             else -> "未配对"
                         }, color = p.textSecondary, fontSize = 12.sp)

@@ -142,9 +142,9 @@ internal fun LinkLabel(state: AndroidDerivedUiState) {
         state.snapshot.binding.phase != BindingPhase.BOUND -> "点击配对电脑"
         !state.snapshot.hostConnected -> "服务未连接"
         !state.snapshot.binding.protocolCompatible -> "版本不兼容"
-        link.isDirectReady -> "无线直连"
+        link.isDirectReady -> if (link.bluetoothStandbyReady) "直连传输 · 蓝牙通知" else "无线直连"
         link.mode == LinkMode.BLUETOOTH_ONLY -> "蓝牙"
-        link.mode == LinkMode.LAN_FULL -> if (link.bluetoothStandbyReady) "局域网 · 蓝牙备用" else "局域网"
+        link.mode == LinkMode.LAN_FULL -> if (link.bluetoothStandbyReady && link.supportsLanTransfer) "局域网传输 · 蓝牙通知" else "局域网"
         else -> state.manualConnectionStatusLabel
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

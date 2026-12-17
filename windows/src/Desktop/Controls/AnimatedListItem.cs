@@ -17,6 +17,13 @@ namespace PhoneBridge.Desktop.Controls
                 typeof(AnimatedListItem),
                 new PropertyMetadata(false, OnAnimateEntryChanged));
 
+        private static readonly DependencyProperty AnimatedDataContextProperty =
+            DependencyProperty.RegisterAttached(
+                "AnimatedDataContext",
+                typeof(object),
+                typeof(AnimatedListItem),
+                new PropertyMetadata(null));
+
         public static bool GetAnimateEntry(DependencyObject obj)
         {
             return (bool)obj.GetValue(AnimateEntryProperty);
@@ -42,6 +49,7 @@ namespace PhoneBridge.Desktop.Controls
             else
             {
                 element.Loaded -= OnElementLoaded;
+                element.ClearValue(AnimatedDataContextProperty);
             }
         }
 
@@ -51,6 +59,17 @@ namespace PhoneBridge.Desktop.Controls
             if (element == null)
             {
                 return;
+            }
+
+            object dataContext = element.DataContext;
+            if (dataContext != null)
+            {
+                object lastAnimated = element.GetValue(AnimatedDataContextProperty);
+                if (ReferenceEquals(lastAnimated, dataContext))
+                {
+                    return;
+                }
+                element.SetValue(AnimatedDataContextProperty, dataContext);
             }
 
             if (!SystemParameters.ClientAreaAnimation) return;

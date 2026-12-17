@@ -273,7 +273,7 @@ pub(crate) fn decode(link: Link, input: &[u8]) -> Result<Incoming, Error> {
 pub(crate) fn read_frame(
     link: Link,
     reader: &mut impl Read,
-    mixed: bool,
+    rfcomm_path: crate::transfer::DataPath,
 ) -> Result<Option<Vec<u8>>, Error> {
     let mut header = [0; 5];
     loop {
@@ -285,9 +285,10 @@ pub(crate) fn read_frame(
         }
     }
     reader.read_exact(&mut header[1..]).map_err(read_error)?;
-    let size = if mixed && link == Link::Rfcomm && header[4] == 0x02 {
+    let size = if link == Link::Rfcomm && header[4] == 0x02 {
+        let limit = rfcomm_path.block_limit().map_err(|_| Error::InvalidFrame)?;
         let length = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
-        if !(26..=8_217).contains(&length) {
+        if !(26..=crate::transfer::DATA_HEADER + limit).contains(&length) {
             return Err(Error::InvalidFrame);
         }
         4 + length

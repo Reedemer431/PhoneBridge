@@ -93,11 +93,57 @@ def png_bytes(size):
 
 def check_limits():
     vectors = load("transfer-boundaries.json")
+    stream = vectors["stream"]
+    assert stream["capability"] == "LAN_BATCH_STREAM_V1" and stream["openPerItem"] is True
+    assert stream["allowed"] == ["LAN_DATA"] and stream["fileCounts"] == [1, 10, 50, 64]
+    assert stream["endPrefixHex"] == struct.pack(">IB", 25, 4).hex()
+    priority = vectors["priority"]
+    assert priority["capability"] == "LAN_PRIORITY_V1"
+    assert priority["perDirection"] == dict(regular=1, fast=1, legacy=1, rfcomm=1)
+    assert {262143, 262144, LIMIT, LIMIT + 1, None} <= {
+        case["bytes"] for case in priority["batches"] if not case["clipboard"]
+    }
+    for case in priority["batches"]:
+        total = case["bytes"]
+        rank = 3 if total is None or total > LIMIT else 2 if total >= 262144 else 1
+        assert case["rank"] == (1 if case["clipboard"] else rank)
+    pipeline = vectors["pipeline"]
+    assert pipeline["capability"] == "RFCOMM_PIPELINE_V1"
+    assert pipeline["creditFrames"] == ["ACCEPT", "PROGRESS"]
+    assert pipeline["blockBytes"] == 16384 and pipeline["windowBlocks"] == [8, 2]
+    assert pipeline["progressBytes"] == 32768
+    assert min(pipeline["windowBlocks"]) * pipeline["blockBytes"] >= pipeline["progressBytes"]
+    assert max(pipeline["windowBlocks"]) * pipeline["blockBytes"] == 128 * 1024
     for frame in vectors["dataFrames"]:
         raw = frame["rawBytes"]
         assert frame["prefixAndKindHex"] == struct.pack(">IB", 25 + raw, 2).hex()
-        limit = {"LAN_DATA": 262144, "RFCOMM": 8192, "LAN_CONTROL": 0}[frame["path"]]
+        limit = {"LAN_DATA": 262144, "RFCOMM": 8192, "RFCOMM_PIPELINE": 16384, "LAN_CONTROL": 0}[frame["path"]]
         assert frame["allowed"] == (0 < raw <= limit)
+    for path, limit in [("RFCOMM", 8192), ("RFCOMM_PIPELINE", 16384)]:
+        sizes = {v["rawBytes"] for v in vectors["dataFrames"] if v["path"] == path}
+        assert {limit, limit + 1} <= sizes
+    # Both radios negotiated small transfer. The high-speed path, if present, stays ready.
+    scenarios = {(v["total"], v.get("eventAt3500ms")) for v in vectors["routes"]
+                 if not v["highSpeed"] and v["autoDirect"]}
+    assert {(size, None) for size in (262143, 262144, LIMIT, LIMIT + 1, None)} <= scenarios
+    assert {(262144, "FAILED"), (LIMIT, "READY"), (LIMIT + 1, "FAILED"), (None, "FAILED")} <= scenarios
+    assert any(v["highSpeed"] and v["total"] == 1 for v in vectors["routes"])
+    for case in vectors["routes"]:
+        total = case["total"]
+        event = case.get("eventAt3500ms")
+        assert event in (None, "READY", "FAILED")
+        for elapsed in (0, 3500, 6499, 6500):
+            observed = event if elapsed >= 3500 else None
+            if case["highSpeed"] or observed == "READY":
+                expected = "HIGH_SPEED"
+            elif total is None or total > LIMIT:
+                expected = "PAUSED_BLUETOOTH_ONLY"
+            elif total < 256 * 1024 or not case["autoDirect"] or observed == "FAILED" or elapsed >= 6500:
+                expected = "RFCOMM"
+            else:
+                expected = "LARGE_BATCH" if elapsed == 0 else "WAIT"
+            field = "initial" if elapsed == 0 else f"after{elapsed}ms"
+            assert case[field] == expected, (case, elapsed, expected)
     names = set()
     for op in vectors["operations"]:
         declared = op["sourceLengths"]
@@ -130,4 +176,4 @@ if __name__ == "__main__":
     check_handshakes()
     check_controls()
     check_limits()
-    print("PASS: negotiation, control frames, recovery hashes, data headers and Bluetooth boundary matrix")
+    print("PASS: negotiation, control frames, recovery hashes, RFCOMM / RFCOMM_PIPELINE limits and route selection")

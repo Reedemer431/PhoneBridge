@@ -42,6 +42,46 @@ internal fun List<TransferState>.spotlight(): TransferState? =
 internal val TransferState.measurable: Boolean
     get() = !checkingPrefix && (totalBytes ?: 0L) > 0
 
+internal fun isDialTickLit(tick: Int, fraction: Float): Boolean {
+    val progress = fraction.coerceIn(0f, 1f)
+    return progress > 0f && tick <= progress * 100f + 1e-3f
+}
+
+@Composable
+internal fun TransferProgressBar(
+    fraction: Float?,
+    color: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (fraction == null) {
+        LinearProgressIndicator(
+            modifier = modifier,
+            color = color,
+            trackColor = trackColor,
+            gapSize = 0.dp,
+            strokeCap = StrokeCap.Round,
+        )
+    } else {
+        val animated by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(220), label = "transfer-bar")
+        val clamped = animated.coerceIn(0f, 1f)
+        Box(
+            modifier = modifier
+                .background(trackColor, CircleShape)
+                .semantics { progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f) },
+        ) {
+            if (clamped > 0f) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(clamped)
+                        .background(color, CircleShape),
+                )
+            }
+        }
+    }
+}
+
 internal val TransferState.shortStatus: String
     get() = when (phase) {
         TransferPhase.IN_PROGRESS -> when {
@@ -187,10 +227,14 @@ internal fun TransferPreview(tx: TransferState, controller: PhoneBridgeUiControl
                     color = if (tx.phase == TransferPhase.FAILED) p.errorFg else p.textSecondary)
                 if (active) {
                     val track = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape)
-                    val progress by animateFloatAsState(tx.progressFraction, tween(240), label = "progress")
-                    if (tx.measurable) LinearProgressIndicator(progress = { progress }, modifier = track,
-                        color = p.accentText, trackColor = p.borderHairline)
-                    else LinearProgressIndicator(modifier = track, color = p.accentText, trackColor = p.borderHairline)
+                    key(tx.id) {
+                        TransferProgressBar(
+                            fraction = if (tx.measurable) tx.progressFraction else null,
+                            color = p.accentText,
+                            trackColor = p.borderHairline,
+                            modifier = track,
+                        )
+                    }
                 }
             }
             if (tx.canPause) {
@@ -219,10 +263,13 @@ private fun PulseMeter(state: AndroidDerivedUiState, tx: TransferState?) {
         val diameter = maxWidth.coerceAtMost(286.dp)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(diameter), contentAlignment = Alignment.Center) {
-                val dialProgress by animateFloatAsState(
-                    if (percent != null) tx.progressFraction else 0f, tween(260), label = "transfer-progress"
-                )
-                PulseDial(dialProgress, Modifier.fillMaxSize())
+                val dialProgress by key(tx?.id) {
+                    animateFloatAsState(
+                        if (percent != null) tx.progressFraction else 0f, tween(240), label = "transfer-progress"
+                    )
+                }
+                val showMarker = (tx != null && !tx.phase.isTerminal) || dialProgress > 0f
+                PulseDial(dialProgress, Modifier.fillMaxSize(), showMarker = showMarker)
                 Column(Modifier.fillMaxWidth(.68f), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!compact) Text(tx?.shortStatus ?: "传输状态", color = p.accentText, fontSize = 14.sp)
@@ -238,7 +285,7 @@ private fun PulseMeter(state: AndroidDerivedUiState, tx: TransferState?) {
 }
 
 @Composable
-internal fun PulseDial(fraction: Float, modifier: Modifier) {
+internal fun PulseDial(fraction: Float, modifier: Modifier, showMarker: Boolean = fraction > 0f) {
     val accent = PhoneStyle.PULSE.palette.accentText
     Canvas(modifier) {
         val r = size.minDimension / 2
@@ -252,7 +299,7 @@ internal fun PulseDial(fraction: Float, modifier: Modifier) {
         drawCircle(Brush.radialGradient(listOf(Color(0xFF18171A), Color(0xFF241E18), Color.Transparent), radius = r))
         for (tick in 0..100) {
             val angle = start + sweep*tick/100
-            val lit = tick < progress*100 || progress == 1f
+            val lit = isDialTickLit(tick, progress)
             val end = point(angle, if (tick % 5 == 0) .96f else .91f)
             val base = point(angle, .78f)
             if (lit) drawLine(accent.copy(.14f), base, end, .044f*r, StrokeCap.Round)
@@ -261,9 +308,13 @@ internal fun PulseDial(fraction: Float, modifier: Modifier) {
         val origin = center - Offset(.73f*r,.73f*r)
         val box = Size(1.46f*r,1.46f*r)
         drawArc(Color(0xFF393530), start, sweep, false, origin, box, style = Stroke(.009f*r))
-        drawArc(accent, start, sweep*progress, false, origin, box, style = Stroke(.009f*r))
-        val marker = point(start + sweep*progress, .73f)
-        drawCircle(accent.copy(.2f), .065f*r, marker)
-        drawCircle(accent, .032f*r, marker)
+        if (progress > 0f) {
+            drawArc(accent, start, sweep*progress, false, origin, box, style = Stroke(.009f*r))
+        }
+        if (showMarker) {
+            val marker = point(start + sweep*progress, .73f)
+            drawCircle(accent.copy(.2f), .065f*r, marker)
+            drawCircle(accent, .032f*r, marker)
+        }
     }
 }
