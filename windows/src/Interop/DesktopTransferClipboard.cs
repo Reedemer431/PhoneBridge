@@ -15,7 +15,7 @@ namespace PhoneBridge.Interop
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private const int PixelLimit = 16 * 1024 * 1024;
 
-        internal static UiCommandResult Read(DesktopTransfer sender)
+        internal static UiCommandResult Read(DesktopTransfer sender, Func<IDisposable> warm = null)
         {
             try
             {
@@ -25,12 +25,15 @@ namespace PhoneBridge.Interop
                 {
                     var image = clipboard.Image;
                     if (!Valid(image)) return DesktopTransfer.Failure(UiErrorCode.CLIPBOARD_UNSUPPORTED_FORMAT);
-                    var encoder = new PngBitmapEncoder();
-                    encoder.Frames.Add(BitmapFrame.Create(image));
-                    using (var output = new MemoryStream())
+                    using (var preparation = warm?.Invoke())
                     {
-                        encoder.Save(output);
-                        return sender.Clipboard("image/png", output.ToArray());
+                        var encoder = new PngBitmapEncoder();
+                        encoder.Frames.Add(BitmapFrame.Create(image));
+                        using (var output = new MemoryStream())
+                        {
+                            encoder.Save(output);
+                            return sender.Clipboard("image/png", output.ToArray());
+                        }
                     }
                 }
                 return sender.Clipboard("text/plain;charset=utf-8", Utf8.GetBytes(clipboard.Text));

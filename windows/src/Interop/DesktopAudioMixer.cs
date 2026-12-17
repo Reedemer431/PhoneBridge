@@ -165,6 +165,9 @@ namespace PhoneBridge.Interop
         private static void Release(object instance)
         { if (instance != null) Marshal.ReleaseComObject(instance); }
 
+        internal static bool IsActive(IDesktopAudioSessionVolume session) =>
+            session is Session selected && selected.IsActive;
+
         private sealed class Session : IDesktopAudioSessionVolume
         {
             private readonly IAudioSessionControl2 _session;
@@ -174,6 +177,7 @@ namespace PhoneBridge.Interop
             { _session = session; _volume = volume; }
 
             public string InstanceId { get { _session.GetSessionInstanceIdentifier(out var id); return id; } }
+            internal bool IsActive { get { _session.GetState(out var state); return state == 1; } }
             public uint ProcessId => _session.GetProcessId(out var pid) == 0 ? pid : 0;
             public long ProcessStartTicks
             {

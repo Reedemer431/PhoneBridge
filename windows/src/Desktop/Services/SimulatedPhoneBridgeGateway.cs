@@ -793,7 +793,7 @@ namespace PhoneBridge.Desktop.Services
                 {
                     if (totalBatchBytes > UiProtocolConstants.BluetoothSmallTransferLimitBytes)
                     {
-                        string limitMsg = "本次发送超过 5 MB，需局域网连接";
+                        string limitMsg = "本次发送超过 5 MiB，需局域网连接";
                         _state.LastCommandFeedback = limitMsg;
                         BumpRevisionLocked();
                         snapshot = CloneSnapshot(_state);
@@ -829,7 +829,7 @@ namespace PhoneBridge.Desktop.Services
                 }
 
                 _state.LastCommandFeedback = _state.Link.Mode == LinkMode.BLUETOOTH_ONLY
-                    ? string.Format("已通过蓝牙发送 {0} 个文件（合计 {1}，≤5 MB）。", sourceRefs.Length, TransferState.FormatBytes(totalBatchBytes))
+                    ? string.Format("已通过蓝牙发送 {0} 个文件（合计 {1}，≤5 MiB）。", sourceRefs.Length, TransferState.FormatBytes(totalBatchBytes))
                     : string.Format("已通过局域网开始发送 {0} 个文件。", sourceRefs.Length);
                 BumpRevisionLocked();
                 snapshot = CloneSnapshot(_state);
@@ -905,7 +905,7 @@ namespace PhoneBridge.Desktop.Services
                 {
                     UiCommandResult fail = UiCommandResult.Fail(
                         UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED,
-                        "本次发送超过 5 MB，需局域网连接");
+                        "本次发送超过 5 MiB，需局域网连接");
                     _state.LastCommandFeedback = fail.UserMessage;
                     BumpRevisionLocked();
                     snapshot = CloneSnapshot(_state);
@@ -1507,8 +1507,8 @@ namespace PhoneBridge.Desktop.Services
             switch (mode)
             {
                 case SimulatedClipboardMode.NormalText: return "正常文本 (128 B)";
-                case SimulatedClipboardMode.NormalPngSmall: return "正常截图 PNG (5,242,880 B · 精确 5 MB 边界)";
-                case SimulatedClipboardMode.OverLimitPng: return "超限截图 PNG (5,242,881 B · 超过 5 MB)";
+                case SimulatedClipboardMode.NormalPngSmall: return "正常截图 PNG (5,242,880 B · 精确 5 MiB 边界)";
+                case SimulatedClipboardMode.OverLimitPng: return "超限截图 PNG (5,242,881 B · 超过 5 MiB)";
                 case SimulatedClipboardMode.Empty: return "剪贴板为空 (CLIPBOARD_EMPTY)";
                 case SimulatedClipboardMode.UnsupportedFormat: return "不支持格式：文件引用/HTML (CLIPBOARD_UNSUPPORTED_FORMAT)";
                 case SimulatedClipboardMode.Busy: return "剪贴板被占用 (CLIPBOARD_BUSY)";
@@ -1686,7 +1686,7 @@ namespace PhoneBridge.Desktop.Services
                     s.Audio.Actual = AudioActualState.PLAYING_READY;
                     s.Audio.CanSetVolume = true;
                     s.Audio.Volume = 75;
-                    s.LastCommandFeedback = "场景：仅蓝牙（方案 B · 已协商 RFCOMM_SMALL_TRANSFER，支持通知、剪贴板与 ≤5 MB 文件）。";
+                    s.LastCommandFeedback = "场景：仅蓝牙（方案 B · 已协商 RFCOMM_SMALL_TRANSFER，支持通知、剪贴板与 ≤5 MiB 文件）。";
                     break;
 
                 case PrototypeScenario.BluetoothLegacyNotifyOnly:
@@ -1804,7 +1804,7 @@ namespace PhoneBridge.Desktop.Services
                 StatusLabel = localNetwork ? "已授权" : "已拒绝（已降级仅蓝牙）",
                 Detail = localNetwork
                     ? "支持 mDNS 发现、高速通知同步与不限蓝牙额度文件/剪贴板互传。"
-                    : "局域网权限未开启，仍可使用已授权蓝牙同步通知与 ≤5 MB 小额剪贴板/文件。",
+                    : "局域网权限未开启，仍可使用已授权蓝牙同步通知与 ≤5 MiB 小额剪贴板/文件。",
                 ActionLabel = "引导开启局域网权限"
             });
 

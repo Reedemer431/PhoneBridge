@@ -38,8 +38,8 @@ android {
         applicationId = "org.phonebridge.app"
         minSdk = 29
         targetSdk = 37
-        versionCode = 31
-        versionName = "2.1.2"
+        versionCode = 38
+        versionName = "2.3.3"
         ndk.abiFilters += supportedAbis.keys
     }
 

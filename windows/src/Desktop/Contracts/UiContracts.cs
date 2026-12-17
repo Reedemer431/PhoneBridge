@@ -314,19 +314,19 @@ namespace PhoneBridge.Desktop.Contracts
         {
             if (phase == WifiDirectPhase.READY)
             {
-                return "独立本地高速通道已建立，大文件走专属直连，不改动默认有线/上网路由。";
+                return "文件与剪贴板通过无线直连传输。连续空闲 5 分钟后自动断开直连。";
             }
             if (phase == WifiDirectPhase.NEGOTIATING)
             {
-                return "正在建立无线直连（开启本机专属 GO 并发送一次性受限邀请）…";
+                return "正在建立无线直连，准备向手机发送一次性邀请…";
             }
             if (phase == WifiDirectPhase.JOINING)
             {
-                return "正在建立无线直连（等待手机端系统确认并加入专属本地子网）…";
+                return "正在建立无线直连。若手机弹出入网提示，请确认连接。";
             }
             if (phase == WifiDirectPhase.AUTHENTICATING)
             {
-                return "正在完成双向 TLS、绑定 Pin 与 LAN_TRANSFER 能力核验…";
+                return "正在核验设备身份和传输能力…";
             }
             if (phase == WifiDirectPhase.FAILED)
             {
@@ -362,7 +362,7 @@ namespace PhoneBridge.Desktop.Contracts
             {
                 return "电脑没有可用的无线网卡或当前平台不支持无线直连。";
             }
-            return "无同路由局域网时，可按需开启应用内 Wi-Fi Direct 专属直连闪传大文件。";
+            return "仅蓝牙连接时，单次发送满 256 KiB 可自动尝试无线直连，也可以手动开启。";
         }
 
         public WifiDirectState()
@@ -463,7 +463,7 @@ namespace PhoneBridge.Desktop.Contracts
                     case LinkMode.LAN_FULL:
                         if (BluetoothStandbyReady && SupportsLanTransfer)
                         {
-                            return IsDirectReady ? "蓝牙已连接 · 大文件可用无线直连" : "蓝牙已连接 · 大文件可用局域网";
+                            return IsDirectReady ? "蓝牙同步通知 · 文件与剪贴板走无线直连" : "蓝牙同步通知 · 文件与剪贴板走局域网";
                         }
                         if (IsDirectReady)
                         {
@@ -478,7 +478,7 @@ namespace PhoneBridge.Desktop.Contracts
                             return "蓝牙 RFCOMM（正在建立无线直连）";
                         }
                         return SupportsRfcommSmallTransfer
-                            ? "蓝牙 RFCOMM（通知 + ≤5 MB 小额传输）"
+                            ? "蓝牙 RFCOMM（通知 + 单次 ≤5 MiB）"
                             : "蓝牙 RFCOMM（仅基础通知）";
                     default:
                         return ManuallyDisconnected ? "已手动断开" : "未连接";
@@ -499,20 +499,22 @@ namespace PhoneBridge.Desktop.Contracts
                         }
                         if (IsDirectReady)
                         {
-                            return "无线直连闪传已就绪：独立本地子网高速互传大文件，默认有线/上网路由不受影响。";
+                            return "无线直连已就绪，文件与剪贴板均通过直连传输。";
                         }
                         return SupportsLanTransfer
-                            ? "局域网主通道已就绪：通知同步、双向剪贴板与不限蓝牙额度文件传输可用。"
+                            ? "局域网已就绪，可同步通知、高速互传文件与剪贴板。"
                             : "当前为局域网连接，仅同步通知（对端尚不支持局域网文件与剪贴板传输）";
                     case LinkMode.BLUETOOTH_ONLY:
                         if (Direct != null && Direct.IsInFlight)
                         {
-                            return "正在建立无线直连，就绪后自动切换高速通道；当前蓝牙仍支持通知、剪贴板与 ≤5 MB 文件。";
+                            return SupportsRfcommSmallTransfer
+                                ? "正在建立无线直连。单次发送不超过 5 MiB 时，最多等待 6.5 秒，直连未就绪则走蓝牙。"
+                                : "正在建立无线直连，蓝牙继续同步通知。";
                         }
                         if (Direct != null && Direct.Phase == WifiDirectPhase.FAILED)
                         {
                             return SupportsRfcommSmallTransfer
-                                ? "当前为蓝牙连接，支持通知、剪贴板与 ≤5 MB 文件（等待直连或局域网恢复以传大文件）"
+                                ? "蓝牙继续同步通知和传输单次不超过 5 MiB 的内容。更大批次等待直连或局域网恢复。"
                                 : "当前为蓝牙连接，仅同步通知（等待直连或局域网恢复）";
                         }
                         return SupportsRfcommSmallTransfer
@@ -636,7 +638,7 @@ namespace PhoneBridge.Desktop.Contracts
 
         public string StatusReason
         {
-            get { return LocalizeTransferStatusWithDirect(Phase, Reason, DirectLinkPhase); }
+            get { return Establishing ? "正在建立高速连接" : LocalizeTransferStatusWithDirect(Phase, Reason, DirectLinkPhase); }
         }
 
         public double ProgressPercent
@@ -683,6 +685,18 @@ namespace PhoneBridge.Desktop.Contracts
         }
 
         public string TransportLabel { get; set; }
+        public bool Establishing { get; set; }
+        public bool Verifying { get; set; }
+        public int BatchCompleted { get; set; }
+        public int BatchCount { get; set; }
+        public long BatchBytes { get; set; }
+        public long? BatchTotal { get; set; }
+        public long? BatchElapsedMs { get; set; }
+        public string BatchSummary => BatchCount < 2 ? "" :
+            $"已完成 {BatchCompleted}/{BatchCount} 项 · {FormatBytes(BatchBytes)}" +
+            (BatchTotal.HasValue ? " / " + FormatBytes(BatchTotal.Value) : "") +
+            (BatchElapsedMs.HasValue ? $" · 共 {BatchElapsedMs.Value / 1000.0:0.0} 秒" : "");
+
         public long BytesPerSecond { get; set; }
         public bool CheckingPrefix { get; set; }
         public bool UserPaused { get; set; }
@@ -704,12 +718,14 @@ namespace PhoneBridge.Desktop.Contracts
                 var details = new List<string>();
                 if (!string.IsNullOrEmpty(TransportLabel)) details.Add(TransportLabel);
                 if (UserPaused) return "已暂停";
-                if (CheckingPrefix) details.Add("正在校验已传的 " + FormatBytes(BytesTransferred));
+                if (Verifying) details.Add("正在校验文件");
+                else if (CheckingPrefix) details.Add("正在恢复传输 · 校验已传的 " + FormatBytes(BytesTransferred));
                 else if (BytesTransferred == TotalBytes) details.Add("等待校验完成");
                 else if (BytesPerSecond > 0) {
                     details.Add(FormatBytes(BytesPerSecond) + "/s");
-                    if (TotalBytes.HasValue) {
-                        long seconds = (long)Math.Ceiling(Math.Max(0, TotalBytes.Value - BytesTransferred) / (double)BytesPerSecond);
+                    var remaining = BatchCount > 1 ? BatchTotal - BatchBytes : TotalBytes - BytesTransferred;
+                    if (remaining.HasValue) {
+                        long seconds = (long)Math.Ceiling(Math.Max(0, remaining.Value) / (double)BytesPerSecond);
                         details.Add(seconds >= 60 ? $"约剩 {seconds / 60} 分 {seconds % 60} 秒" : $"约剩 {seconds} 秒");
                     }
                 } else details.Add("正在传输 · 测速中");
@@ -776,7 +792,7 @@ namespace PhoneBridge.Desktop.Contracts
                     return "已取消，临时对象已回收";
                 case TransferPhase.FAILED:
                     if (reason == UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED)
-                        return "本次发送超过 5 MB，需局域网连接（BLUETOOTH_SIZE_LIMIT_EXCEEDED）";
+                        return "本次发送超过 5 MiB，需局域网连接（BLUETOOTH_SIZE_LIMIT_EXCEEDED）";
                     if (reason == UiErrorCode.UNSUPPORTED_FEATURE)
                         return "对端尚不支持当前通道的文件与剪贴板传输（UNSUPPORTED_FEATURE）";
                     if (reason == UiErrorCode.LINK_UNAVAILABLE)

@@ -21,6 +21,27 @@ namespace PhoneBridge.Interop
         private readonly object _gate = new object();
         private readonly System.Collections.Generic.HashSet<Carrier> _streams = new System.Collections.Generic.HashSet<Carrier>();
         private volatile bool _advertising;
+        private TaskCompletionSource<bool> _refresh;
+
+        // A radio transition can invalidate a WinRT advertisement without failing
+        // the listener. Re-register only a stale, idle business listener. Never
+        // tear down the selected LAN stream or an incoming RFCOMM handshake.
+        internal void Lost(long path, Func<bool> stillOffline)
+        {
+            if (path == 0 || _serviceId != ServiceId) return;
+            var current = Volatile.Read(ref _refresh);
+            if (current == null) return;
+            _ = CheckAdvertisement(current, stillOffline);
+        }
+
+        private async Task CheckAdvertisement(TaskCompletionSource<bool> current, Func<bool> stillOffline)
+        {
+            try { await Task.Delay(6_000, _lifetime.Token); }
+            catch (OperationCanceledException) { return; }
+            if (_lifetime.IsCancellationRequested || !stillOffline()) return;
+            lock (_gate)
+                if (_streams.Count == 0 && ReferenceEquals(current, _refresh)) current.TrySetResult(true);
+        }
 
         internal DesktopBluetooth(Action<Stream, string, string> accept, Guid? serviceId = null, Action changed = null)
         {
@@ -57,15 +78,23 @@ namespace PhoneBridge.Interop
                         {
                             await listener.BindServiceNameAsync(provider.ServiceId.AsString(), SocketProtectionLevel.BluetoothEncryptionWithAuthentication).AsTask(stop);
                             provider.StartAdvertising(listener, false);
+                            var refresh = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                            Volatile.Write(ref _refresh, refresh);
                             SetAdvertising(true);
-                            await Task.Delay(Timeout.Infinite, stop);
+                            using (stop.Register(() => refresh.TrySetCanceled()))
+                                await refresh.Task.ConfigureAwait(false);
+                            continue;
                         }
                         finally { listener.ConnectionReceived -= Connected; provider.StopAdvertising(); }
                     }
                 }
                 catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
-                catch (Exception e) when (IsUnavailable(e)) { }
-                finally { SetAdvertising(false); }
+                catch (Exception e) when (IsRadioFailure(e)) { }
+                finally
+                {
+                    Volatile.Write(ref _refresh, null);
+                    SetAdvertising(false);
+                }
                 try { await Task.Delay(TimeSpan.FromSeconds(5), stop); }
                 catch (OperationCanceledException) { return; }
             }
@@ -94,17 +123,22 @@ namespace PhoneBridge.Interop
                                 {
                                     string name = null;
                                     try { name = device.Name; }
-                                    catch (Exception error) when (IsUnavailable(error)) { }
+                                    catch (Exception error) when (IsRadioFailure(error)) { }
                                     _accept(carrier, device.BluetoothAddress.ToString("x12"), name);
                                 }
                                 finally { lock (_gate) _streams.Remove(carrier); }
                             }
                         }
                     }
-                    catch (Exception e) when (IsUnavailable(e) || e is OperationCanceledException) { }
+                    catch (Exception e) when (IsRadioFailure(e)) { }
                 }
             });
         }
+
+        // Some WinRT Bluetooth operations project an unmapped HRESULT as exactly
+        // System.Exception. Do not blanket-catch unexpected derived exceptions.
+        internal static bool IsRadioFailure(Exception e) =>
+            e.GetType() == typeof(Exception) || e is OperationCanceledException || IsUnavailable(e);
 
         internal static bool IsUnavailable(Exception e) => e is IOException || e is UnauthorizedAccessException ||
             e is InvalidOperationException || e is NotSupportedException || e is System.Runtime.InteropServices.COMException ||
@@ -125,8 +159,8 @@ namespace PhoneBridge.Interop
             internal Carrier(StreamSocket socket)
             {
                 _socket = socket;
-                _input = socket.InputStream.AsStreamForRead(0);
-                _output = socket.OutputStream.AsStreamForWrite(0);
+                _input = socket.InputStream.AsStreamForRead(32768);
+                _output = socket.OutputStream.AsStreamForWrite(32768);
             }
 
             public override bool CanRead => true;
@@ -154,7 +188,11 @@ namespace PhoneBridge.Interop
             {
                 using (var timeout = new CancellationTokenSource(WriteTimeout))
                 {
-                    try { _output.WriteAsync(buffer, offset, count, timeout.Token).GetAwaiter().GetResult(); }
+                    try
+                    {
+                        _output.WriteAsync(buffer, offset, count, timeout.Token).GetAwaiter().GetResult();
+                        _output.FlushAsync(timeout.Token).GetAwaiter().GetResult();
+                    }
                     catch (OperationCanceledException e) { throw new IOException("Bluetooth write timeout", e); }
                 }
             }

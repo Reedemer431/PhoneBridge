@@ -6,17 +6,86 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import org.phonebridge.platform.PhoneTransfers
 import android.widget.Toast
 
 /**
  * Transparent, zero-UI entry for system ShareSheet / Direct Share / Atom Island "More" /
  * ACTION_PROCESS_TEXT ("发送到电脑") and overlay drop URI permission handoff.
- * Never brings MainActivity to the foreground and finishes immediately after capturing URI grants.
+ * Retain the transparent owner only through preflight and a necessary Wi-Fi panel.
  */
 class SendToComputerActivity : Activity() {
+    private val main = Handler(Looper.getMainLooper())
+    private val prompt by lazy { AndroidLiveGateway.get(this).directWifiPrompt }
+    private var panel: String? = null
+    private var waitUntil = 0L
+    private val timeout = object : Runnable {
+        override fun run() {
+            if (panel != null || isDestroyed || isFinishing) return
+            if (!prompt.wifiOff || SystemClock.elapsedRealtime() >= waitUntil) finishQuietly()
+            else main.postDelayed(this, 150)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!isFinishing) prompt.resumed(this, ::openPanel)
+    }
+
+    override fun onPause() {
+        prompt.paused(this)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacks(timeout)
+        super.onDestroy()
+    }
+
+    private fun captured(expectsDirect: Boolean) = runOnUiThread {
+        if (isDestroyed || isFinishing || panel != null) return@runOnUiThread
+        if (expectsDirect && prompt.wifiOff) {
+            waitUntil = SystemClock.elapsedRealtime() + PhoneTransfers.TURBO_WAIT_MS
+            main.post(timeout)
+        } else finishQuietly()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openPanel(id: String) {
+        if (panel != null || !prompt.claimPanel(this, id)) return
+        panel = id
+        for (action in listOf(Settings.Panel.ACTION_WIFI, Settings.ACTION_WIFI_SETTINGS)) {
+            if (runCatching { startActivityForResult(Intent(action), WIFI_REQUEST) }.isSuccess) return
+        }
+        prompt.panelClosed(id)
+        finishQuietly()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("wifiPanel", panel)
+    }
+
+    @Deprecated("Legacy activity result for the transparent share entry")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == WIFI_REQUEST) {
+            panel?.let(prompt::panelClosed)
+            finishQuietly()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         overrideNoTransition()
+        if (savedInstanceState != null) {
+            panel = savedInstanceState.getString("wifiPanel")
+            if (panel == null) finishQuietly()
+            return // Never submit the same share twice on recreation.
+        }
         val incoming = intent
         if (incoming == null || incoming.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) {
             finishQuietly()
@@ -56,7 +125,7 @@ class SendToComputerActivity : Activity() {
             shortcut = null,
             grant = grant,
             fromDrop = true,
-            onCaptureFinished = { runOnUiThread { finishQuietly() } },
+            onCaptureFinished = ::captured,
         )
     }
 
@@ -81,12 +150,18 @@ class SendToComputerActivity : Activity() {
             shortcut = null,
             grant = ShareGrant {},
             fromDrop = false,
+            onCaptureFinished = ::captured,
         )
-        finishQuietly()
     }
 
     @Suppress("DEPRECATION")
     private fun handleShare(gateway: AndroidLiveGateway, intent: Intent) {
+        val preparation = gateway.preparePicker()
+        try { readShare(gateway, intent) } finally { preparation?.close() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readShare(gateway: AndroidLiveGateway, intent: Intent) {
         val inputs = runCatching {
             val clip = intent.clipData
             val items = if (clip == null) emptyList() else List(clip.itemCount) { clip.getItemAt(it) }
@@ -119,8 +194,8 @@ class SendToComputerActivity : Activity() {
                 shortcut = shortcut,
                 grant = ShareGrant {},
                 fromDrop = false,
+                onCaptureFinished = ::captured,
             )
-            finishQuietly()
             return
         }
         gateway.captureAndSubmitShareAsync(
@@ -130,7 +205,7 @@ class SendToComputerActivity : Activity() {
             shortcut = shortcut,
             grant = ShareGrant {},
             fromDrop = false,
-            onCaptureFinished = { runOnUiThread { finishQuietly() } },
+            onCaptureFinished = ::captured,
         )
     }
 
@@ -156,6 +231,7 @@ class SendToComputerActivity : Activity() {
     }
 
     companion object {
+        private const val WIFI_REQUEST = 5
         internal const val ACTION_OVERLAY_DROP = "org.phonebridge.m0.action.OVERLAY_DROP"
         internal const val EXTRA_DROP_TOKEN = "org.phonebridge.m0.extra.DROP_TOKEN"
     }

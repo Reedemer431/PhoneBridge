@@ -41,9 +41,12 @@ namespace PhoneBridge.Desktop.ViewModels
         public event EventHandler<NotificationCardModel> NotificationCardRequested;
         public event EventHandler DismissAllCardsRequested;
 
+        private const int MaxRecentHistoryItems = 3;
+
         public ObservableCollection<TransferState> Transfers { get; private set; }
         public ObservableCollection<PermissionItemState> PermissionItems { get; private set; }
         public ObservableCollection<HistorySummaryItem> HistoryItems { get; private set; }
+        public ObservableCollection<HistorySummaryItem> RecentHistory { get; private set; }
 
 #if PHONEBRIDGE_TEST_FEATURES
         public RelayCommand SwitchToSimulatedCommand { get; private set; }
@@ -95,6 +98,7 @@ namespace PhoneBridge.Desktop.ViewModels
             Transfers = new ObservableCollection<TransferState>();
             PermissionItems = new ObservableCollection<PermissionItemState>();
             HistoryItems = new ObservableCollection<HistorySummaryItem>();
+            RecentHistory = new ObservableCollection<HistorySummaryItem>();
 
             _dndTrayTooltipOverride = string.Empty;
             _selectedTabIndex = 0;
@@ -247,7 +251,7 @@ namespace PhoneBridge.Desktop.ViewModels
                         {
                             return "蓝牙 · 直连建链中";
                         }
-                        return _snapshot.Link.SupportsRfcommSmallTransfer ? "仅蓝牙 (≤5 MB)" : "仅蓝牙 (仅通知)";
+                        return _snapshot.Link.SupportsRfcommSmallTransfer ? "仅蓝牙 (≤5 MiB)" : "仅蓝牙 (仅通知)";
                     default:
                         return _snapshot.Link.ManuallyDisconnected ? "已手动断开" : "未连接";
                 }
@@ -298,6 +302,9 @@ namespace PhoneBridge.Desktop.ViewModels
                 return code.Substring(0, 4) + " " + code.Substring(4, 4);
             }
         }
+
+        private int _preparingFiles, _packingFiles;
+        public string TransferHeading => _packingFiles > 0 ? "正在打包" : _preparingFiles > 0 ? "正在准备文件" : "传输任务";
 
         public string LastCommandFeedback
         {
@@ -548,7 +555,9 @@ namespace PhoneBridge.Desktop.ViewModels
                 {
                     return "当前为局域网连接（对端尚不支持局域网文件与剪贴板传输）：点击发送将提示 UNSUPPORTED_FEATURE。";
                 }
-                return "局域网高速通道就绪：支持多文件拖放、选择器与一键发送剪贴板。";
+                return _snapshot.Link.IsDirectReady
+                    ? "文件与剪贴板优先通过无线直连传输。"
+                    : "文件与剪贴板优先通过局域网传输。";
             }
         }
 
@@ -593,7 +602,7 @@ namespace PhoneBridge.Desktop.ViewModels
                     && _snapshot.Link.Direct.Supported
                     && !_snapshot.Link.SupportsWifiDirectBootstrap)
                 {
-                    return "对端尚不支持无线直连闪传（当前蓝牙通道仅支持通知或 ≤5 MB 传输）。";
+                    return "对端尚不支持无线直连闪传（当前蓝牙通道仅支持通知或 ≤5 MiB 传输）。";
                 }
                 return _snapshot.Link.Direct.StatusSummary;
             }
@@ -776,13 +785,12 @@ namespace PhoneBridge.Desktop.ViewModels
         // The live engine appends jobs. The demo gateway prepends them.
         public System.Collections.Generic.IEnumerable<TransferState> OrderedTransfers =>
             (IsLiveMode ? Transfers.Reverse() : Transfers.AsEnumerable()).OrderBy(t => t.CanDeleteRecord);
-        public System.Collections.Generic.IEnumerable<HistorySummaryItem> RecentHistory => HistoryItems.Take(3);
 
         public string DeviceBadge => _snapshot.Binding.Phase != BindingPhase.BOUND ? "待配对" :
             _snapshot.Link.Mode == LinkMode.DISCONNECTED ? "未连接" : "已连接";
         public string DirectHint => !ShowWifiDirectSection
             ? (_snapshot.Binding.Phase == BindingPhase.BOUND ? "当前设备未提供直连能力" : "先配对手机，再使用 Wi-Fi Direct")
-            : _snapshot.Link.Direct.Phase == WifiDirectPhase.OFF ? "通过 Wi-Fi Direct 传输文件" : WifiDirectStatusText;
+            : WifiDirectStatusText;
 
         public string DashboardDeviceName
         {
@@ -795,7 +803,9 @@ namespace PhoneBridge.Desktop.ViewModels
             {
                 if (_snapshot.Binding.Phase != BindingPhase.BOUND) return "前往「配对与设备」添加手机";
                 if (!_snapshot.Binding.ProtocolCompatible) return "版本不兼容，请更新两端应用";
-                return ManualConnectionStatusLabel.Replace("已连接", "") + (_snapshot.Link.BluetoothStandbyReady ? "  ·  蓝牙备用" : "");
+                if (_snapshot.Link.Mode == LinkMode.LAN_FULL && _snapshot.Link.BluetoothStandbyReady)
+                    return _snapshot.Link.ActiveTransportLabel;
+                return ManualConnectionStatusLabel.Replace("已连接", "");
             }
         }
 
@@ -832,13 +842,8 @@ namespace PhoneBridge.Desktop.ViewModels
         {
             get
             {
-                if (CanSendFile && _snapshot.Link.Mode == LinkMode.LAN_FULL && _snapshot.Link.SupportsLanTransfer)
-                {
-                    if (_snapshot.Link.BluetoothStandbyReady) return _snapshot.Link.ActiveTransportLabel;
-                    return _snapshot.Link.IsDirectReady
-                        ? "无线直连高速通道已连接 · 大文件免限额直传，不影响默认上网路由"
-                        : "局域网无大小限制 · 仅蓝牙支持 5 MB 以内";
-                }
+                if (CanSendFile && _snapshot.Link.Mode == LinkMode.LAN_FULL && _snapshot.Link.SupportsLanTransfer
+                    && _snapshot.Link.BluetoothStandbyReady) return _snapshot.Link.ActiveTransportLabel;
                 return TransferGuidanceText;
             }
         }
@@ -1024,6 +1029,8 @@ namespace PhoneBridge.Desktop.ViewModels
             return ReportBackgroundSend(_activeGateway.SendFiles(paths), "文件发送");
         }
 
+        internal IDisposable PrepareSend(bool confirmed = false) => (_activeGateway as IExplorerArchiveGateway)?.PrepareSend(confirmed);
+
         internal async Task SendExplorerSelectionAsync(string[] paths)
         {
             var gateway = _activeGateway;
@@ -1033,9 +1040,24 @@ namespace PhoneBridge.Desktop.ViewModels
                 DeliverClosedPanelFeedback("文件发送", false, UiErrorCode.LINK_UNAVAILABLE, "请先连接手机，再发送文件或文件夹。");
                 return;
             }
+            var warm = PrepareSend(false);
+            var packingContext = System.Threading.SynchronizationContext.Current;
+            bool packing = paths.Length > 1;
+            _preparingFiles++;
+            if (packing) _packingFiles++;
+            RaisePropertyChanged(nameof(TransferHeading));
             ExplorerArchive archive = null;
             try {
-                archive = await Task.Run(() => ExplorerArchive.Prepare(paths, token), token);
+                archive = await Task.Run(() => ExplorerArchive.Prepare(paths, token, () =>
+                {
+                    if (!packing) packingContext?.Post(_ =>
+                    {
+                        if (packing || token.IsCancellationRequested) return;
+                        packing = true;
+                        _packingFiles++;
+                        RaisePropertyChanged(nameof(TransferHeading));
+                    }, null);
+                }), token);
                 if (token.IsCancellationRequested) return;
                 if (gateway != _activeGateway || binding != Binding.BindingId || !CanSendFile) {
                     RejectChangedExplorerRequest();
@@ -1059,6 +1081,11 @@ namespace PhoneBridge.Desktop.ViewModels
                         error is System.IO.InvalidDataException ? error.Message :
                         "读取或打包失败，请检查文件占用、访问权限、路径长度和临时磁盘空间。");
             } finally {
+                _preparingFiles--;
+                if (packing) _packingFiles--;
+                packing = true;
+                RaisePropertyChanged(nameof(TransferHeading));
+                warm?.Dispose();
                 archive?.Dispose();
             }
         }
@@ -1753,6 +1780,10 @@ namespace PhoneBridge.Desktop.ViewModels
                 {
                     HistoryItems.Clear();
                 }
+                if (RecentHistory.Count > 0)
+                {
+                    RecentHistory.Clear();
+                }
                 return;
             }
 
@@ -1772,21 +1803,61 @@ namespace PhoneBridge.Desktop.ViewModels
                     return;
                 }
 
-                // Ring-buffer cap reached: 1 new item prepended at 0 and oldest dropped from tail
-                bool shiftedByOne = next.Count > 1;
-                for (int i = 1; i < next.Count && shiftedByOne; i++)
+                // Ring-buffer cap reached: 1 or more new items prepended at head and oldest dropped from tail
+                int shift = 0;
+                if (next.Count > 1 && !HistoryEquals(HistoryItems[0], next[0]))
                 {
-                    if (!HistoryEquals(HistoryItems[i - 1], next[i]))
+                    for (int candidate = 1; candidate < next.Count; candidate++)
                     {
-                        shiftedByOne = false;
+                        bool matches = true;
+                        for (int i = candidate; i < next.Count; i++)
+                        {
+                            if (!HistoryEquals(HistoryItems[i - candidate], next[i]))
+                            {
+                                matches = false;
+                                break;
+                            }
+                        }
+                        if (matches)
+                        {
+                            shift = candidate;
+                            break;
+                        }
                     }
                 }
-                if (shiftedByOne)
+                if (shift > 0)
                 {
-                    HistoryItems.RemoveAt(HistoryItems.Count - 1);
-                    HistoryItems.Insert(0, next[0]);
+                    for (int s = 0; s < shift; s++)
+                    {
+                        HistoryItems.RemoveAt(HistoryItems.Count - 1);
+                    }
+                    int recentLimit = Math.Min(MaxRecentHistoryItems, next.Count);
+                    for (int i = shift - 1; i >= 0; i--)
+                    {
+                        HistorySummaryItem inserted = next[i];
+                        HistoryItems.Insert(0, inserted);
+                        if (i < recentLimit)
+                        {
+                            PrependRecentHistory(inserted, recentLimit);
+                        }
+                    }
                     return;
                 }
+
+                // Same length with in-place field edits (e.g. toggling DetailedHistoryEnabled)
+                for (int i = 0; i < next.Count; i++)
+                {
+                    if (!HistoryEquals(HistoryItems[i], next[i]))
+                    {
+                        HistorySummaryItem updated = next[i];
+                        HistoryItems[i] = updated;
+                        if (i < RecentHistory.Count)
+                        {
+                            RecentHistory[i] = updated;
+                        }
+                    }
+                }
+                return;
             }
             else if (HistoryItems.Count > 0 && next.Count > HistoryItems.Count)
             {
@@ -1804,16 +1875,42 @@ namespace PhoneBridge.Desktop.ViewModels
                 {
                     for (int i = added - 1; i >= 0; i--)
                     {
-                        HistoryItems.Insert(0, next[i]);
+                        HistorySummaryItem inserted = next[i];
+                        HistoryItems.Insert(0, inserted);
+                        if (i < MaxRecentHistoryItems)
+                        {
+                            PrependRecentHistory(inserted, Math.Min(MaxRecentHistoryItems, HistoryItems.Count));
+                        }
                     }
                     return;
                 }
             }
 
-            HistoryItems.Clear();
-            foreach (HistorySummaryItem h in next)
+            if (HistoryItems.Count > 0)
             {
+                HistoryItems.Clear();
+            }
+            if (RecentHistory.Count > 0)
+            {
+                RecentHistory.Clear();
+            }
+            for (int i = 0; i < next.Count; i++)
+            {
+                HistorySummaryItem h = next[i];
                 HistoryItems.Add(h);
+                if (i < MaxRecentHistoryItems)
+                {
+                    RecentHistory.Add(h);
+                }
+            }
+        }
+
+        private void PrependRecentHistory(HistorySummaryItem item, int limit)
+        {
+            RecentHistory.Insert(0, item);
+            while (RecentHistory.Count > limit)
+            {
+                RecentHistory.RemoveAt(RecentHistory.Count - 1);
             }
         }
 
@@ -1922,6 +2019,7 @@ namespace PhoneBridge.Desktop.ViewModels
                 && a.CanCancel == b.CanCancel
                 && a.Reason == b.Reason
                 && a.DirectLinkPhase == b.DirectLinkPhase
+                && a.BatchSummary == b.BatchSummary && a.Establishing == b.Establishing && a.Verifying == b.Verifying
                 && a.TransportLabel == b.TransportLabel && a.BytesPerSecond == b.BytesPerSecond
                 && a.UserPaused == b.UserPaused && a.CanPause == b.CanPause && a.CheckingPrefix == b.CheckingPrefix;
         }

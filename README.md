@@ -6,7 +6,7 @@
 
 **纯本地 · 零云端 · 1 对 1 私密协同 —— 连接你的 Android 与 Windows 11**
 
-[![Release](https://img.shields.io/badge/Release-v2.1.2-1f6feb?style=flat-square)](https://github.com/Reedemer431/PhoneBridge/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.3.3-1f6feb?style=flat-square)](https://github.com/Reedemer431/PhoneBridge/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011%20x64%20%7C%20Android%2010%2B-2ea043?style=flat-square)](#快速下载与上手)
 [![Core](https://img.shields.io/badge/Core-Rust%20%2B%20WPF%20%2B%20Compose-dea584?style=flat-square)](#分层架构与智能选路)
 [![Security](https://img.shields.io/badge/Security-mTLS%201%3A1%20%C2%B7%20Zero%20Cloud-8957e5?style=flat-square)](#隐私与安全设计)
@@ -26,8 +26,8 @@
 
 大多数跨设备协同工具要么绑定特定手机品牌电脑管家，要么强制登录云账号中转隐私通知与剪贴板。**PhoneBridge** 专为个人主力 **Android 10+ 手机** 与 **Windows 11 x64 电脑** 打造：
 
-- **零云端、零账号、零遥测**：固定唯一 **1 对 1 双向 TLS（mTLS）加密绑定**，所有数据仅在你的手机与电脑之间点对点直传。
-- **常驻蓝牙 + 局域网 / 5G 并行无线直连**：通知、验证码与 ≤5 MiB 文件/剪贴板秒走低功耗常驻蓝牙；大文件自动切局域网或按需拉起 **Wi-Fi Direct 专属高频直连**，通过套接字级网络隔离保持手机 **5G 蜂窝网络照常在线**。
+- **零云端、零账号、零后台外联**：固定唯一 **1 对 1 双向 TLS（mTLS）加密绑定**，全部业务通信 100% 纯本地点对点直传，零后台外网请求；仅当用户在设置页主动点击「检查更新」时发起一次只读 GitHub Releases 版本查询。
+- **三层高速优先选路 + 5 GHz 无线直连**：通知、验证码与 `< 256 KiB` 微小批次秒走低功耗常驻蓝牙；只要同路由 LAN 或已就绪 Wi-Fi Direct 在线，所有文件与剪贴板一律优先走高速通道；仅蓝牙在线时 `256 KiB–5 MiB` 自动唤醒 **5 GHz 非持久直连涡轮**（超时无缝回退蓝牙流水线），并通过套接字级网络隔离保持手机 **5G 蜂窝与 VPN 照常在线**。
 - **真正不打断工作的桌面体验**：Windows 悬浮卡片全程无焦点（`WS_EX_NOACTIVATE`），打字、写代码、全屏游戏绝不抢焦点；双端共享同一套 **Rust 会话与协议核心**，兼具原生性能与内存安全。
 
 <p align="center">
@@ -42,8 +42,8 @@
 
 | 平台 | 最新正式包（点击直下） | 系统要求与说明 | SHA-256 校验值 |
 | --- | --- | --- | --- |
-| **Windows 11 x64** | [**`PhoneBridge-2.1.0.0-win-x64.zip`**](https://github.com/Reedemer431/PhoneBridge/releases/download/v2.1.2/PhoneBridge-2.1.0.0-win-x64.zip) | Windows 11 x64 便携版（静态链接运行时，解压双击 `PhoneBridge.Desktop.exe` 即用） | `C4B796BDCDC03EF0E2D1D21EEB23CB3E10688DF3945B7470DDA957F1F0E168B5` |
-| **Android 10+** | [**`PhoneBridge-2.1.2-android.apk`**](https://github.com/Reedemer431/PhoneBridge/releases/download/v2.1.2/PhoneBridge-2.1.2-android.apk) | Android 10–16+（`minSdk 29` / 16 KB 页对齐 / 包名 `org.phonebridge.app`） | `F15BE8AE6691D1C304F7760EAA2788F41A3319CD8B5BB89B515230164BD7CD03` |
+| **Windows 11 x64** | [**`PhoneBridge-2.3.2.1-win-x64.zip`**](https://github.com/Reedemer431/PhoneBridge/releases/download/v2.3.3/PhoneBridge-2.3.2.1-win-x64.zip) | Windows 11 x64 便携版（v2.3.2.1 · 静态链接运行时，解压双击 `PhoneBridge.Desktop.exe` 即用） | `926BCBA45D7AAA43DFD53DE21AF20A56C82BA8FA73B93548AF67EA3A4DDE9066` |
+| **Android 10+** | [**`PhoneBridge-2.3.3-android.apk`**](https://github.com/Reedemer431/PhoneBridge/releases/download/v2.3.3/PhoneBridge-2.3.3-android.apk) | Android 10–16+（v2.3.3 / `versionCode 38` · `minSdk 29` / 16 KB 页对齐 / 包名 `org.phonebridge.app`） | `CFB6AEE38978DB801D034B682100E28F7DDEF2D15A4C3258036B4880BBE14923` |
 
 ### 三步完成首次配对
 
@@ -73,11 +73,13 @@
   <img src="docs/assets/wifi-direct-5g.png" alt="Wi-Fi Direct 大文件闪传与手机 5G 并行在线" width="88%" />
 </p>
 
-- **严格选路不降级**：整批 `≤ 5 MiB`（5,242,880 B）的剪贴板图文与小文件直接走常驻蓝牙即时送达；超大文件/视频自动走同路由 LAN，或经蓝牙信令一键协商建立 **一次性 Wi-Fi Direct 直连**（`WifiP2pManager` + `Network.bindSocket` 隔离，手机 5G 视频/网页丝毫不受影响）。
+- **三层高速优先选路与 `256 KiB` 自动涡轮唤醒**：只要同路由 LAN 或已就绪 Wi-Fi Direct 在线，所有文件与剪贴板均优先走高速通道（通知与验证码仍走常驻蓝牙）。仅蓝牙在线时，`< 256 KiB` 微小批次零等待直走蓝牙；`256 KiB–5 MiB` 中等批次支持发送意图静默预热（`DIRECT_PREPARE_V1`）并自动唤醒 Wi-Fi Direct 涡轮，若直连不可用或超时（6,500 ms）则自动无缝回退蓝牙继续送达；`> 5 MiB`（5,242,880 B）超限批次严格仅走 LAN 或直连，**绝不拆批降级塞入蓝牙**。
+- **5 GHz 非持久组主与双缓冲高速传输（`DIRECT_ANDROID_GO_5G_V1`）**：电脑有线联网且无线网卡空闲时，可协商由 Android 端创建一次性 5 GHz 非持久 P2P 热点供电脑临时配置接入（不满足条件或失败自动回退 Windows 组主）；双端高速套接字申请 4 MiB 收发缓冲并采用双 256 KiB 交替预读/计算 SHA-256 流水线，配合 `Network.bindSocket` 隔离保持手机 **5G 蜂窝与 VPN 照常在线**，直连就绪后由独立控制流保活 300 秒且不受同代蓝牙短暂抖动影响。
+- **同向快慢双通道并发、批内 mTLS 复用与蓝牙滑动窗口流水线**：高速链路协商 `LAN_PRIORITY_V1` 后支持同方向「一快（剪贴板 / ≤ 5 MiB）+ 一常规（大文件）」并发传输，传大文件时剪贴板与小图秒发不阻塞；多文件批量发送通过 `LAN_BATCH_STREAM_V1` 在同批内复用 mTLS 数据连接并逐文件独立授权与校验；蓝牙链路协商 `RFCOMM_PIPELINE_V1` 后升级为 16 KiB × 8 滑动窗口流水线，并在 A2DP 播音时自动动态缩窗至 2 块护航听感。
 - **系统级快捷投递入口**：
   - **Windows 端**：资源管理器右键菜单「发送到手机」（单文件直发，多文件与文件夹后台自动打包 ZIP 发送）+ 全局剪贴板热键（如 `Ctrl+Shift+V` / 自定义功能键）。
   - **Android 端**：系统分享面板第一排 **Direct Share 置顶零界面直发**（不打断当前前台 App）、任意应用长按文本**划词菜单「发送到电脑」**、以及可选的**「顶部灵动投递胶囊」**（跨应用长按拖出图片/文件/文字滑至屏幕顶部松手即发）。
-- **断点续传与自定义目录**：支持发送端主动暂停（`LAN_PAUSE_V1` 零载荷保活）与跨链路检查点续传；双端均支持自定义文件接收目录，每条已完成记录可一键打开文件或跳转所在文件夹。
+- **断点续传、批量进度与手动更新检查**：支持发送端主动暂停（`LAN_PAUSE_V1` 零载荷保活）与跨链路检查点续传；双端支持自定义文件接收目录、批量项数/字节/耗时展示与记录一键打开；双端设置页内置**纯手动只读检查 GitHub 更新**（零后台轮询，遇限流仅回退读取最新发布页跳转地址，更新说明页内浏览并由浏览器打开下载）。
 
 ### 3. 电脑实时接收手机音频 & 独立音量隔离
 
@@ -136,9 +138,9 @@ flowchart TB
 
     WFFI --- CORE
     AJNI --- CORE
-    WHOST <==>|"① 常驻蓝牙 RFCOMM (mTLS)<br/>通知 · 验证码 · ≤5 MiB 文件/剪贴板 · 直连信令"| AHOST
-    WHOST <==>|"② 同路由 LAN / ③ 按需 Wi-Fi Direct (mTLS)<br/>>5 MiB 大文件高速闪传 (bindSocket 保 5G 在线)"| AHOST
-    WHOST <..->|"④ 原生蓝牙 A2DP Sink + Core Audio 独立音量"| AHOST
+    WHOST <==>|"① 常驻蓝牙 RFCOMM (mTLS · RFCOMM_PIPELINE_V1)<br/>通知 · 验证码 · <256 KiB 微批 / 回退流水线 · 直连信令"| AHOST
+    WHOST <==>|"② 同路由 LAN / ③ 5 GHz Wi-Fi Direct (mTLS)<br/>高速优先全量文件与剪贴板 · 快慢双通道 · 批内连接复用 (保 5G/VPN)"| AHOST
+    WHOST <..->|"④ 原生蓝牙 A2DP Sink + Core Audio 独立音量 (播音动态缩窗护航)"| AHOST
 ```
 
 ---
@@ -148,8 +150,8 @@ flowchart TB
 | 安全边界 | 架构级硬约束 |
 | --- | --- |
 | **唯一 1 对 1 密码学绑定** | 所有业务通道（蓝牙 RFCOMM、常规局域网、Wi-Fi Direct）均强制完成绑定证书**双向 TLS（mTLS）**与会话 `HELLO` 双向校验；设备蓝牙名与备注仅作展示，绝不作为身份凭证。 |
-| **纯本地零外联** | 不设任何云服务器、账号体系、崩溃上报或统计分析探针；局域网发现与直连握手全程仅在本地链路闭合。 |
-| **通知与剪贴板零落盘** | 主面板仅在 **RAM 环形缓冲区保留最多 40 条数字脱敏摘要**，软件退出或解绑瞬间清零；严禁任何明文通知、验证码、剪贴板正文或一次性 Wi-Fi Direct 凭据写入磁盘与日志。 |
+| **纯本地零后台外联** | 业务通信 100% 纯本地点对点，不设任何云服务器、账号体系、崩溃上报或后台外网轮询；局域网发现与直连握手全程仅在本地链路闭合。仅当用户在设置页主动点击「检查更新」或重试时，才向 GitHub Releases 发起一次只读版本查询（不发送设备标识或绑定信息，遇限流时额外读取最新发布页跳转地址）。 |
+| **通知与剪贴板零落盘** | 主面板仅在 **RAM 环形缓冲区保留最多 40 条数字脱敏摘要**，软件退出或解绑瞬间清零；严禁任何明文通知、验证码、剪贴板正文或纯内存 `HMAC-SHA256` 派生的临时 Wi-Fi Direct 凭据写入磁盘与日志。 |
 | **生产包防篡改剥离** | Release 构建自动剥离全部开发自检入口与模拟网关探针，通过双 ABI ELF `.text` 段逐字节溯源核验与静态 CRT 打包校验。 |
 
 ---

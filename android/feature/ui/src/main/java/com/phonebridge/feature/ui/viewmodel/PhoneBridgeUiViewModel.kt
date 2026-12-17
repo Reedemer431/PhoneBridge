@@ -157,7 +157,7 @@ data class AndroidDerivedUiState(
                 d.supported &&
                 !snapshot.link.supportsWifiDirectBootstrap
             ) {
-                return "对端尚不支持无线直连闪传（当前蓝牙仅支持通知或 ≤5 MB 传输）。"
+                return "对端尚不支持无线直连闪传（当前蓝牙仅支持通知或 ≤5 MiB 传输）。"
             }
             return d.statusSummary
         }
@@ -232,7 +232,7 @@ data class AndroidDerivedUiState(
         get() = when {
             !canSendClipboard -> "需先建立连接"
             snapshot.link.mode == LinkMode.BLUETOOTH_ONLY -> if (snapshot.link.supportsRfcommSmallTransfer) {
-                "文字或 ≤5 MB 截图"
+                "文字或截图合计 ≤5 MiB"
             } else {
                 "对端尚不支持蓝牙剪贴板"
             }
@@ -265,10 +265,10 @@ data class AndroidDerivedUiState(
             } else {
                 "当前为蓝牙连接（旧对端未协商小额传输）：点击发送将提示 UNSUPPORTED_FEATURE。"
             }
-            snapshot.link.isDirectReady -> "无线直连已就绪，可以发送文件和剪贴板。"
+            snapshot.link.isDirectReady -> "文件与剪贴板优先通过无线直连传输。"
             !snapshot.link.supportsLanTransfer ->
                 "当前为局域网连接（对端尚不支持局域网文件与剪贴板传输）：点击发送将提示 UNSUPPORTED_FEATURE。"
-            else -> "局域网高速通道就绪：支持系统分享、文件选择与一键发送剪贴板。"
+            else -> "文件与剪贴板优先通过局域网传输。"
         }
 
     val hasAudioPanel: Boolean
@@ -299,7 +299,7 @@ data class AndroidDerivedUiState(
             }
             snapshot.link.mode == LinkMode.BLUETOOTH_ONLY -> when {
                 snapshot.link.direct?.isInFlight == true -> "蓝牙 · 直连建链中"
-                snapshot.link.supportsRfcommSmallTransfer -> "仅蓝牙 (≤5 MB)"
+                snapshot.link.supportsRfcommSmallTransfer -> "仅蓝牙 (≤5 MiB)"
                 else -> "仅蓝牙 (仅通知)"
             }
             else -> if (snapshot.link.manuallyDisconnected) "已手动断开" else "未连接"
@@ -448,7 +448,7 @@ class PhoneBridgeUiController(
             msg.contains("连接已过期") -> UiErrorCode.DIRECT_EXPIRED
             msg.contains("已取消无线直连") -> UiErrorCode.DIRECT_JOIN_DECLINED
             msg.contains("可能已取消或网络不可用") -> UiErrorCode.DIRECT_JOIN_UNAVAILABLE
-            msg.contains("超过 5 MB") -> UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED
+            msg.contains("超过 5 MiB") || msg.contains("超过 5 MB") -> UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED
             msg.contains("剪贴板为空") -> UiErrorCode.CLIPBOARD_EMPTY
             msg.contains("格式不支持") -> UiErrorCode.CLIPBOARD_UNSUPPORTED_FORMAT
             msg.contains("被占用") -> UiErrorCode.CLIPBOARD_BUSY

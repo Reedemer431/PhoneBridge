@@ -13,6 +13,8 @@ foreach ($sample in $examples.RootElement.EnumerateObject()) {
 $completed = $examples.RootElement.GetProperty('windows').GetRawText()
 $paused = $examples.RootElement.GetProperty('disconnectedTransfer').GetRawText()
 $invalid = @(
+    $completed.Replace('"elapsedMs": 75123', '"elapsedMs": -1')
+    $completed.Replace('"completed": 2', '"completed": 65')
     '{"command":"RENAME_PHONE","bindingId":"b","alias":"  "}'
     '{"command":"RENAME_PHONE","bindingId":"b","alias":"x\ny"}'
     '{"command":"RENAME_PHONE","bindingId":"b","alias":"123456789012345678901234567890123"}'

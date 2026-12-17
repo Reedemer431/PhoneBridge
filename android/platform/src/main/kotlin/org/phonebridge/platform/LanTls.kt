@@ -128,13 +128,16 @@ internal class LanIdentity private constructor(
 }
 
 internal fun connectLanTls(context: SSLContext, endpoint: InetSocketAddress, path: LanSocketPath = LanSocketPath(),
-                           isolated: DirectSocketBinding? = null, onSocket: (Socket) -> Unit = {}): SSLSocket {
+                           isolated: DirectSocketBinding? = null, connectTimeoutMs: Int = 3_000,
+                           onSocket: (Socket) -> Unit = {}): SSLSocket {
     val raw = if (isolated != null) Socket() else path.socket()
     try {
         onSocket(raw)
         raw.tcpNoDelay = true
+        raw.sendBufferSize = 4 * 1024 * 1024
+        raw.receiveBufferSize = 4 * 1024 * 1024
         raw.soTimeout = 5_000
-        if (isolated == null) path.connect(raw, endpoint, 3_000) else isolated.connect(raw, endpoint, 3_000)
+        if (isolated == null) path.connect(raw, endpoint, 3_000) else isolated.connect(raw, endpoint, connectTimeoutMs)
         val tls = context.socketFactory.createSocket(raw, endpoint.hostString, endpoint.port, true) as SSLSocket
         tls.enabledProtocols = tls.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
         tls.enabledCipherSuites = tls.supportedCipherSuites.filter {
@@ -158,7 +161,8 @@ internal fun InputStream.readLanControlFrame(rfcomm: Boolean = false): ByteArray
     readExactly(header, 1)
     val length = java.nio.ByteBuffer.wrap(header).int
     val control = header[4] == 1.toByte() && length in 2..(if (rfcomm) 8193 else 32769)
-    val data = rfcomm && header[4] == 2.toByte() && length in 26..8217
+    // The authenticated Rust path enforces the smaller limit when the peer did not echo the extension.
+    val data = rfcomm && header[4] == 2.toByte() && length in 26..16409
     if (!control && !data) throw IOException("Invalid control frame")
     val frame = header.copyOf(length + 4)
     try { readExactly(frame, 5) }

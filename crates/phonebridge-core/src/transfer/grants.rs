@@ -5,7 +5,25 @@ use uuid::Uuid;
 use super::TransferError;
 
 const TTL: Duration = Duration::from_secs(30);
-const MAX_OUTSTANDING: usize = 2;
+// Derived locally from the authenticated path and original OFFER, never from DATA_OPEN.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DataLane {
+    Serial,
+    Fast,
+    Regular,
+}
+
+impl DataLane {
+    pub fn for_batch(priority: bool, clipboard: bool, total: Option<u64>) -> Self {
+        if !priority {
+            Self::Serial
+        } else if clipboard || total.is_some_and(|bytes| bytes <= 5 * 1024 * 1024) {
+            Self::Fast
+        } else {
+            Self::Regular
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Direction {
@@ -21,6 +39,7 @@ pub struct GrantScope {
     pub android_epoch: Uuid,
     pub windows_epoch: Uuid,
     pub direction: Direction,
+    pub lane: DataLane,
     pub batch_id: Uuid,
     pub transfer_id: Uuid,
 }
@@ -52,15 +71,25 @@ impl DataGrants {
         {
             return Err(TransferError::SessionMismatch);
         }
+        // A serial reservation excludes both lanes. Never allow an item or a batch
+        // to straddle the two slots, even if a later declaration changes its size.
         if self
             .pending
             .iter()
-            .any(|(current, _)| current.direction == scope.direction)
-            || self
-                .active
-                .iter()
-                .any(|current| current.direction == scope.direction)
-            || self.pending.len() >= MAX_OUTSTANDING
+            .map(|(scope, _)| scope)
+            .chain(&self.active)
+            .any(|current| {
+                current.direction == scope.direction
+                    && (current.lane == scope.lane
+                        || current.lane == DataLane::Serial
+                        || scope.lane == DataLane::Serial
+                        || current.batch_id == scope.batch_id
+                        || current.transfer_id == scope.transfer_id
+                        || current.path_id != scope.path_id
+                        || current.binding_id != scope.binding_id
+                        || current.android_epoch != scope.android_epoch
+                        || current.windows_epoch != scope.windows_epoch)
+            })
         {
             return Err(TransferError::QueueFull);
         }

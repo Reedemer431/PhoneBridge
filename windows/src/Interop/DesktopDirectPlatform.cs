@@ -6,6 +6,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.Devices.Radios;
 using Windows.Devices.WiFiDirect;
 using Windows.Foundation.Metadata;
 using Windows.Security.Credentials;
@@ -41,6 +42,31 @@ namespace PhoneBridge.Interop
 
         public IDesktopDirectGroup Start(string ssid, string password, Action<string> failed) => new Group(ssid, password, failed);
 
+        // Request access on the dispatcher. A picker alone must never switch a radio on.
+        internal static async Task<bool> EnsureWifiEnabledAsync(Func<bool> current, Func<bool> confirmed)
+        {
+            var radios = (await Radio.GetRadiosAsync()).Where(r => r.Kind == RadioKind.WiFi).ToArray();
+            if (radios.Any(r => r.State == RadioState.On)) return true;
+            if (!current() || !confirmed() || radios.Length == 0) return false;
+            if (await Radio.RequestAccessAsync() != RadioAccessStatus.Allowed || !current()) return false;
+            foreach (var radio in radios)
+            {
+                if (!current()) return false;
+                if (radio.State == RadioState.On) return true;
+                if (radio.State != RadioState.Off ||
+                    await radio.SetStateAsync(RadioState.On) != RadioAccessStatus.Allowed) continue;
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                do
+                {
+                    if (!current()) return false;
+                    if (radio.State == RadioState.On) return true;
+                    await Task.Delay(50);
+                } while (timer.ElapsedMilliseconds < 2500);
+                return radio.State == RadioState.On;
+            }
+            return false;
+        }
+
         internal static bool IsDirectInterface(NetworkInterface nic) =>
             nic.Description.IndexOf("Wi-Fi Direct Virtual Adapter", StringComparison.OrdinalIgnoreCase) >= 0;
 
@@ -75,12 +101,12 @@ namespace PhoneBridge.Interop
 
             private async Task<IPAddress> FindAddress(HashSet<IPAddress> previous, CancellationToken token)
             {
-                for (int i = 0; i < 80; i++)
+                for (int i = 0; i < 500; i++)
                 {
                     token.ThrowIfCancellationRequested();
                     var addresses = Addresses().Where(address => !previous.Contains(address)).Distinct().ToArray();
                     if (_publisher.Status == WiFiDirectAdvertisementPublisherStatus.Started && addresses.Length == 1) return addresses[0];
-                    await Task.Delay(250, token).ConfigureAwait(false);
+                    await Task.Delay(40, token).ConfigureAwait(false);
                 }
                 return null;
             }

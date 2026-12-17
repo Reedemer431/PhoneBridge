@@ -241,15 +241,18 @@ internal class PhoneDownloads(context: Context) {
         val label = ReceiveLocation.label(record.optString("tree").ifEmpty { null })
         private var closed = false
         private var committed = false
+        private var position = 0L
         val size: Long get() = writer.channel.size()
         fun write(offset: Long, bytes: ByteArray, count: Int) {
-            if (writer.channel.position() != offset) throw TransferFailure("INVALID_FRAME")
+            if (position != offset) throw TransferFailure("INVALID_FRAME")
             writer.write(bytes, 0, count)
+            position += count
         }
 
         fun truncate(offset: Long) {
             writer.channel.truncate(offset)
             writer.channel.position(offset)
+            position = offset
         }
 
         fun checkpoint(): String {

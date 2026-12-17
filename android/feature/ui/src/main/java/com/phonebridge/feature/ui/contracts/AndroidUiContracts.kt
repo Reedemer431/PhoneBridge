@@ -232,13 +232,13 @@ data class WifiDirectState(
             errorCode: UiErrorCode
         ): String = when (phase) {
             WifiDirectPhase.READY ->
-                "独立本地高速通道已建立，文件通过专属子网传输。"
+                "文件与剪贴板通过无线直连传输。连续空闲 5 分钟后自动断开直连。"
             WifiDirectPhase.NEGOTIATING ->
-                "正在建立无线直连（向电脑请求一次性本地高速子网）…"
+                "正在建立无线直连，等待电脑发送一次性邀请…"
             WifiDirectPhase.JOINING ->
-                "正在建立无线直连并准备上网通道。请按系统提示加入电脑热点。"
+                "正在建立无线直连。若系统弹出入网提示，请确认连接。"
             WifiDirectPhase.AUTHENTICATING ->
-                "正在完成双向 TLS、绑定 Pin 与 LAN_TRANSFER 能力核验…"
+                "正在核验设备身份和传输能力…"
             WifiDirectPhase.FAILED -> when (errorCode) {
                 UiErrorCode.DIRECT_NO_ADAPTER -> "电脑没有可用的无线网卡。"
                 UiErrorCode.DIRECT_WIFI_OFF -> "Wi-Fi 已关闭，请先打开 Wi-Fi 后重试。"
@@ -257,7 +257,7 @@ data class WifiDirectState(
             WifiDirectPhase.OFF -> if (!supported) {
                 "当前系统版本或设备硬件不支持应用内无线直连。"
             } else {
-                "无同路由局域网时，可按需开启无线直连闪传大文件（零蜂窝流量消耗）。"
+                "仅蓝牙连接时，单次发送满 256 KiB 可自动尝试无线直连，也可以手动开启。"
             }
         }
     }
@@ -298,15 +298,15 @@ data class LinkState(
     val activeTransportLabel: String
         get() = when (mode) {
             LinkMode.LAN_FULL -> when {
-                bluetoothStandbyReady && isDirectReady -> "蓝牙已连接 · 大文件可用无线直连"
-                bluetoothStandbyReady && supportsLanTransfer -> "蓝牙已连接 · 大文件可用局域网"
+                bluetoothStandbyReady && isDirectReady -> "蓝牙同步通知 · 文件与剪贴板走无线直连"
+                bluetoothStandbyReady && supportsLanTransfer -> "蓝牙同步通知 · 文件与剪贴板走局域网"
                 isDirectReady -> "无线直连高速通道"
                 supportsLanTransfer -> "局域网 TLS 主通道"
                 else -> "局域网 TLS（仅基础通知）"
             }
             LinkMode.BLUETOOTH_ONLY -> when {
                 direct?.isInFlight == true -> "蓝牙 RFCOMM（正在建立无线直连）"
-                supportsRfcommSmallTransfer -> "蓝牙 RFCOMM（通知 + ≤5 MB 小额传输）"
+                supportsRfcommSmallTransfer -> "蓝牙 RFCOMM（通知 + 单次 ≤5 MiB）"
                 else -> "蓝牙 RFCOMM（仅基础通知）"
             }
             LinkMode.DISCONNECTED -> if (manuallyDisconnected) "已手动断开" else "未连接"
@@ -316,15 +316,18 @@ data class LinkState(
         get() = when (mode) {
             LinkMode.LAN_FULL -> when {
                 bluetoothStandbyReady && supportsLanTransfer -> activeTransportLabel
-                isDirectReady -> "无线直连闪传已连接：大文件走专属本地子网，5G/蜂窝流量消耗为零。"
-                supportsLanTransfer -> "局域网主通道已连接：通知同步、系统分享与不限蓝牙额度文件/剪贴板互传可用。"
+                isDirectReady -> "无线直连已就绪，文件与剪贴板均通过直连传输。"
+                supportsLanTransfer -> "局域网已就绪，可同步通知、高速互传文件与剪贴板。"
                 else -> "当前为局域网连接，仅同步通知（对端尚不支持局域网文件与剪贴板传输）"
             }
             LinkMode.BLUETOOTH_ONLY -> when {
-                direct?.isInFlight == true ->
-                    "正在建立无线直连，就绪后自动切换高速通道；当前蓝牙仍支持通知与 ≤5 MB 传输。"
+                direct?.isInFlight == true -> if (supportsRfcommSmallTransfer) {
+                    "正在建立无线直连。单次发送不超过 5 MiB 时，最多等待 6.5 秒，直连未就绪则走蓝牙。"
+                } else {
+                    "正在建立无线直连，蓝牙继续同步通知。"
+                }
                 direct?.phase == WifiDirectPhase.FAILED -> if (supportsRfcommSmallTransfer) {
-                    "当前为蓝牙连接，支持通知、剪贴板与 ≤5 MB 文件（等待直连或局域网恢复以传大文件）"
+                    "蓝牙继续同步通知和传输单次不超过 5 MiB 的内容。更大批次等待直连或局域网恢复。"
                 } else {
                     "当前为蓝牙连接，仅同步通知（等待直连或局域网恢复）"
                 }
@@ -382,7 +385,14 @@ data class TransferState(
     val checkingPrefix: Boolean = false,
     val canPause: Boolean = false,
     val userPaused: Boolean = false,
-    val savedLocation: String? = null
+    val savedLocation: String? = null,
+    val establishing: Boolean = false,
+    val verifying: Boolean = false,
+    val batchCount: Int = 0,
+    val batchCompleted: Int = 0,
+    val batchBytes: Long = 0,
+    val batchTotal: Long? = null,
+    val batchElapsedMs: Long? = null,
 ) {
     val directionLabel: String
         get() = if (direction == TransferDirection.OUTBOUND) "手机 → 电脑" else "电脑 → 手机"
@@ -431,7 +441,7 @@ data class TransferState(
 
     val statusReason: String
         get() = when (phase) {
-            TransferPhase.QUEUED -> "排队等待发送"
+            TransferPhase.QUEUED -> if (establishing) "正在建立高速连接" else "排队等待发送"
             TransferPhase.IN_PROGRESS -> if (userPaused) "已暂停" else "正在流式传输"
             TransferPhase.PAUSED_BLUETOOTH_ONLY -> when (directLinkPhase) {
                 WifiDirectPhase.NEGOTIATING,
@@ -444,7 +454,7 @@ data class TransferState(
             TransferPhase.COMPLETED -> "已完成"
             TransferPhase.CANCELED -> "已取消，临时对象已回收"
             TransferPhase.FAILED -> when (reason) {
-                UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED -> "本次发送超过 5 MB，需局域网连接（BLUETOOTH_SIZE_LIMIT_EXCEEDED）"
+                UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED -> "本次发送超过 5 MiB，需局域网连接（BLUETOOTH_SIZE_LIMIT_EXCEEDED）"
                 UiErrorCode.UNSUPPORTED_FEATURE -> "对端尚不支持当前通道的文件与剪贴板传输（UNSUPPORTED_FEATURE）"
                 UiErrorCode.LINK_UNAVAILABLE -> "设备未连接（LINK_UNAVAILABLE）"
                 UiErrorCode.NO_SPACE -> "存储空间不足（NO_SPACE）"

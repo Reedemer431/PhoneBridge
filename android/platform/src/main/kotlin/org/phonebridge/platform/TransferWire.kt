@@ -47,7 +47,7 @@ internal object TransferWire {
         return size
     }
 
-    fun read(input: DataInputStream, header: ByteArray, id: UUID, offset: Long, bytes: ByteArray, allowPause: Boolean = false): Int {
+    fun read(input: DataInputStream, header: ByteArray, id: UUID, offset: Long, bytes: ByteArray, allowPause: Boolean = false, allowEnd: Boolean = false): Int {
         val first = input.read()
         if (first < 0) return 0
         header[0] = first.toByte()
@@ -56,9 +56,11 @@ internal object TransferWire {
         val count = data.int - (HEADER_SIZE - Int.SIZE_BYTES)
         val kind = data.get().toInt()
         val pause = allowPause && kind == 3 && count == 0
-        if ((!pause && (count !in 1..bytes.size || kind != 2)) ||
+        val end = allowEnd && kind == 4 && count == 0
+        if ((!pause && !end && (count !in 1..bytes.size || kind != 2)) ||
             data.long != id.mostSignificantBits || data.long != id.leastSignificantBits || data.long != offset
         ) throw TransferFailure("INVALID_FRAME")
+        if (end) return -2
         if (pause) return -1 // negotiated pause heartbeat, not EOF
         input.readFully(bytes, 0, count)
         return count

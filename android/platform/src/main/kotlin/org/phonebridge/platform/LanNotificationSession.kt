@@ -8,7 +8,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.ArrayDeque
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocket
@@ -139,10 +138,10 @@ internal class LanNotificationSession(
                             }
                             receiverEpoch = hello.receiverEpoch
                             path.hello = hello
+                            if (path.link == RFCOMM) onBluetooth(path.id, hello)
                             transfers?.connected(bindingId, path.id, hello,
                                 { NativeSession.queueTransferFrameV1(handle, path.link, path.id, it) }, path.dial, path::stop,
                                 if (path.link == RFCOMM) path::writeBlock else null, kind)
-                            if (path.link == RFCOMM) onBluetooth(path.id, hello)
                             select()
                             ready()
                         }
@@ -180,7 +179,9 @@ internal class LanNotificationSession(
     }
 
     private fun select() {
-        val next = lan?.takeIf { it.hello != null } ?: bluetooth?.takeIf { it.hello != null }
+        // A same-epoch RFCOMM reconnect is independent of the selected direct stream.
+        val authenticatedLan = lan?.takeIf { it.hello != null }
+        val next = authenticatedLan ?: bluetooth?.takeIf { it.hello != null }
         if (next === selected) return
         selected = next
         val route = next?.hello?.let { PhoneRoute(next.kind, it) }
@@ -304,7 +305,7 @@ internal class LanNotificationSession(
                     output.write(frame)
                     done?.complete(true)
                 } finally {
-                    done?.complete(false)
+                    if (done != null && !done.finished) done.complete(false)
                     if (path.link == RFCOMM) frame.fill(0)
                 }
             }
@@ -332,12 +333,12 @@ internal class LanNotificationSession(
 
     private fun publishMetrics() = onMetrics(LanMetrics(enqueued.size + pending.size, sent, acknowledged, resent))
 
-    private class Path(val id: Long, val kind: PhoneRoute.Kind, val carrier: Closeable, val dial: ((Int) -> SSLSocket)?) {
+    internal class Path(val id: Long, val kind: PhoneRoute.Kind, val carrier: Closeable, val dial: ((Int) -> SSLSocket)?) {
         val link = if (kind == PhoneRoute.Kind.RFCOMM) RFCOMM else LAN
         var hello: LanHello? = null
         private val gate = Object()
         private val controls = ArrayDeque<ByteArray>()
-        private var block: Pair<ByteArray, CompletableFuture<Boolean>>? = null
+        private var block: RfcommBlock? = null
         private var stopped = false
 
         fun enqueue(frame: ByteArray): Boolean = synchronized(gate) {
@@ -345,20 +346,27 @@ internal class LanNotificationSession(
             controls.add(frame); gate.notifyAll(); true
         }
 
-        fun writeBlock(frame: ByteArray): Boolean {
-            val done = CompletableFuture<Boolean>()
+        fun writeBlock(next: RfcommBlock): Boolean {
             synchronized(gate) {
-                if (stopped || block != null) return false
-                block = frame to done
+                if (stopped || block?.finished == false || next.finished) {
+                    next.cancel()
+                    return false
+                }
+                block = next
                 gate.notifyAll()
             }
-            return done.get()
+            return next.awaitWrite()
         }
 
-        fun next(): Pair<ByteArray, CompletableFuture<Boolean>?>? = synchronized(gate) {
-            while (!stopped && controls.isEmpty() && block == null) gate.wait()
-            if (stopped) null else if (controls.isNotEmpty()) controls.removeFirst() to null
-            else block.also { block = null }
+        fun next(): Pair<ByteArray, RfcommBlock?>? = synchronized(gate) {
+            while (!stopped) {
+                if (controls.isNotEmpty()) return controls.removeFirst() to null
+                val pending = block
+                block = null
+                if (pending?.begin() == true) return pending.frame to pending
+                gate.wait()
+            }
+            null
         }
 
         fun stop() {
@@ -367,7 +375,8 @@ internal class LanNotificationSession(
                 stopped = true
                 if (link == RFCOMM) controls.forEach { it.fill(0) }
                 controls.clear()
-                block?.first?.fill(0); block?.second?.complete(false); block = null
+                block?.cancel()
+                block = null
                 gate.notifyAll()
             }
             runCatching { carrier.close() }

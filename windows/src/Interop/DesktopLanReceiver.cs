@@ -94,6 +94,7 @@ namespace PhoneBridge.Interop
                                 _transfers?.RunData(socket, stream, first);
                             return;
                         }
+                        if (direct != null) EnableControlKeepAlive(socket);
                         RunAuthenticated(socket.Close, stream, first, link, direct, null, epoch);
                     }
                 }
@@ -105,6 +106,18 @@ namespace PhoneBridge.Interop
             }
         }
 
+        private static void EnableControlKeepAlive(TcpClient socket)
+        {
+            // Only TCP probes, no additional wire messages or activity timer resets.
+            // Keep the control stream alive while the separate data socket is busy.
+            var values = new byte[12];
+            BitConverter.GetBytes(1u).CopyTo(values, 0);
+            BitConverter.GetBytes(12_000u).CopyTo(values, 4);
+            BitConverter.GetBytes(3_000u).CopyTo(values, 8);
+            try { socket.Client.IOControl(IOControlCode.KeepAliveValues, values, null); }
+            catch (SocketException) { } // The driver's default remains in effect.
+        }
+
         private bool Admit(IDisposable carrier, out long epoch)
         {
             lock (_gate)
@@ -114,7 +127,7 @@ namespace PhoneBridge.Interop
             }
         }
 
-        private static bool PathError(Exception error) => error is IOException || error is SocketException ||
+        private static bool PathError(Exception error) => error is IOException || error is InvalidDataException || error is SocketException ||
             error is ObjectDisposedException || error is AuthenticationException || error is SerializationException;
 
         private void RunAuthenticated(Action close, SslStream stream, byte[] first, uint link,
@@ -195,7 +208,10 @@ namespace PhoneBridge.Interop
 
         private void SelectRoute()
         {
-            var next = _paths[0]?.Hello != null ? _paths[0] : _paths[1]?.Hello != null ? _paths[1] : null;
+            // Replacing the bootstrap path must not demote an authenticated direct session.
+            var lan = _paths[Lan - 1];
+            var radio = _paths[Rfcomm - 1];
+            var next = lan?.Hello != null ? lan : radio?.Hello != null ? radio : null;
             if (ReferenceEquals(next, _active)) return;
             _active = next;
             PublishRoute(new LanPathUpdate { PathId = next?.Id ?? 0, Ready = next?.Hello,
@@ -228,8 +244,23 @@ namespace PhoneBridge.Interop
             }
             if (kind == 4 || kind == 5)
             {
-                if (kind == 4) _transfers?.Receive(id, payload);
-                else if (link == Rfcomm) _transfers?.ReceiveSmallBlock(id, payload);
+                try
+                {
+                    if (kind == 4) _transfers?.Receive(id, payload);
+                    else if (link == Rfcomm) _transfers?.ReceiveSmallBlock(id, payload);
+                }
+                finally { if (link == Rfcomm) Array.Clear(payload, 0, payload.Length); }
+                return;
+            }
+            if (kind == SendFrame)
+            {
+                // A transfer callback may already own DesktopTransfer's lock. Never take
+                // the receiver lock here: path replacement takes those locks in reverse.
+                // Stop atomically invalidates this path's queue, including racing enqueues.
+                var path = Volatile.Read(ref _paths[link - 1]);
+                if (path?.Id == id && path.Enqueue(payload)) return;
+                if (link == Rfcomm) Array.Clear(payload, 0, payload.Length);
+                if (path?.Id == id) path.Stop();
                 return;
             }
             lock (_gate)
@@ -242,9 +273,6 @@ namespace PhoneBridge.Interop
                     _publish(new LanPathUpdate { PathId = id, FirstReceipt = payload });
                     return;
                 }
-                var path = _paths[link - 1];
-                if (kind == SendFrame && path?.Id == id && path.Enqueue(payload)) return;
-                if (kind == SendFrame && path?.Id == id) path.Stop();
                 if (link == Rfcomm) Array.Clear(payload, 0, payload.Length);
             }
         }
@@ -287,7 +315,8 @@ namespace PhoneBridge.Interop
                                 }
                                 _peerEpoch = header.SenderEpoch;
                                 path.Hello = header;
-                                Func<byte[], bool> block = path.Link == Rfcomm ? new Func<byte[], bool>(path.WriteBlock) : null;
+                                Func<byte[], CancellationToken, bool> block = path.Link == Rfcomm ?
+                                    new Func<byte[], CancellationToken, bool>(path.WriteBlock) : null;
                                 _transfers?.Ready(path.Id, header, output => _session.QueueTransferFrame(path.Link, path.Id, output),
                                     path.Stop, block, path.Direct?.Port);
                                 path.Verified?.Invoke();
@@ -362,7 +391,7 @@ namespace PhoneBridge.Interop
             catch (Exception error) when (PathError(error)) { }
         }
 
-        private sealed class Path : IDisposable
+        internal sealed class Path : IDisposable
         {
             private readonly Action _close;
             private readonly object _queueGate = new object();
@@ -397,17 +426,36 @@ namespace PhoneBridge.Interop
                 }
             }
 
-            internal bool WriteBlock(byte[] block)
+#if PHONEBRIDGE_TEST_FEATURES
+            internal bool HasPendingBlock { get { lock (_queueGate) return _block != null; } }
+#endif
+            // Exactly one block may be waiting for the writer. Once taken it must be written
+            // completely, even if a cancellation arrives before the next TLS record.
+            internal bool WriteBlock(byte[] block, CancellationToken cancellation = default)
             {
-                var result = new TaskCompletionSource<bool>();
-                lock (_queueGate)
+                var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using (cancellation.Register(() =>
                 {
-                    if (_stopped || _block != null) return false;
-                    _block = block;
-                    _blockResult = result;
-                    Monitor.Pulse(_queueGate);
+                    lock (_queueGate)
+                        if (_blockResult == result) DiscardBlock();
+                }))
+                {
+                    lock (_queueGate)
+                    {
+                        if (_stopped || _block != null || cancellation.IsCancellationRequested) return false;
+                        _block = block;
+                        _blockResult = result;
+                        Monitor.Pulse(_queueGate);
+                    }
+                    return result.Task.GetAwaiter().GetResult();
                 }
-                return result.Task.GetAwaiter().GetResult();
+            }
+
+            private void DiscardBlock()
+            {
+                _block = null;
+                _blockResult?.TrySetResult(false);
+                _blockResult = null;
             }
 
             internal bool Take(out byte[] frame, out TaskCompletionSource<bool> result)
@@ -439,7 +487,7 @@ namespace PhoneBridge.Interop
                     if (Link == Rfcomm)
                         foreach (var control in _controls) Array.Clear(control, 0, control.Length);
                     _controls.Clear();
-                    _blockResult?.TrySetResult(false);
+                    DiscardBlock();
                     Monitor.PulseAll(_queueGate);
                 }
                 _close();
@@ -454,7 +502,7 @@ namespace PhoneBridge.Interop
 
     internal interface ILanTransfers
     {
-        void Ready(long path, WireHeader hello, Func<byte[], int> queue, Action drop, Func<byte[], bool> writeBlock = null, int? port = null);
+        void Ready(long path, WireHeader hello, Func<byte[], int> queue, Action drop, Func<byte[], CancellationToken, bool> writeBlock, int? port = null);
         void Disconnected(long path);
         void Receive(long path, byte[] frame);
         void ReceiveSmallBlock(long path, byte[] frame);

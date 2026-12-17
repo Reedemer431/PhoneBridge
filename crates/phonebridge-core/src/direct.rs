@@ -15,19 +15,24 @@ pub const MAX_FRAME: usize = 8197;
 pub enum Kind {
     DirectRequest,
     DirectOffer,
+    DirectGo,
     DirectEnd,
 }
 
 impl Kind {
     pub(crate) fn recognizes(kind: &str) -> bool {
-        matches!(kind, "DIRECT_REQUEST" | "DIRECT_OFFER" | "DIRECT_END")
+        matches!(
+            kind,
+            "DIRECT_REQUEST" | "DIRECT_OFFER" | "DIRECT_GO" | "DIRECT_END"
+        )
     }
 
     pub(crate) fn can_send(self, role: Role) -> bool {
         matches!(self, Self::DirectEnd)
             || matches!(
                 (self, role),
-                (Self::DirectRequest, Role::Android) | (Self::DirectOffer, Role::Windows)
+                (Self::DirectRequest, Role::Android)
+                    | (Self::DirectOffer | Self::DirectGo, Role::Windows)
             )
     }
 }
@@ -35,6 +40,12 @@ impl Kind {
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Reason {
+    GoReady,
+    GoSkip,
+    Keep,
+    WarmBatch,
+    Prepare,
+    Release,
     LargeBatch,
     PausedBatch,
     User,
@@ -112,6 +123,12 @@ pub struct DirectFrame {
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    pub turbo: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     ssid: Option<Secret>,
     #[serde(
         default,
@@ -140,6 +157,13 @@ pub struct DirectFrame {
 }
 
 impl DirectFrame {
+    pub(crate) fn preparation(&self) -> bool {
+        matches!(
+            self.reason,
+            Some(Reason::Prepare | Reason::Release | Reason::Keep)
+        )
+    }
+
     pub fn decode(frame: &[u8]) -> Result<Self, Error> {
         let header = frame.get(..5).ok_or(Error::InvalidFrame)?;
         if frame_size(Link::Rfcomm, header.try_into().unwrap())? != frame.len() {
@@ -172,6 +196,7 @@ impl DirectFrame {
             receiver_epoch: self.sender_epoch,
             request_id: self.request_id,
             reason: None,
+            turbo: None,
             ssid: None,
             passphrase: None,
             candidates: None,
@@ -192,7 +217,18 @@ impl DirectFrame {
             self.ttl_seconds,
             self.code,
         );
+        if self.turbo.is_some()
+            && (self.turbo != Some(true)
+                || !matches!(self.kind, Kind::DirectGo | Kind::DirectOffer))
+        {
+            return Err(Error::InvalidFrame);
+        }
         match (self.kind, fields) {
+            (Kind::DirectGo, (None, Some(ssid), Some(password), None, Some(120), None))
+                if valid_credentials(&ssid.0, &password.0) =>
+            {
+                Ok(())
+            }
             (Kind::DirectRequest, (Some(_), None, None, None, None, None))
             | (Kind::DirectEnd, (None, None, None, None, None, Some(_))) => Ok(()),
             (
@@ -204,11 +240,10 @@ impl DirectFrame {
     }
 }
 
-fn valid_offer(ssid: &str, password: &str, candidates: &[Candidate]) -> bool {
+fn valid_credentials(ssid: &str, password: &str) -> bool {
     let Some(suffix) = ssid.strip_prefix("DIRECT-PB-") else {
         return false;
     };
-    let mut seen = HashSet::new();
     suffix.len() == 12
         && suffix
             .bytes()
@@ -217,6 +252,11 @@ fn valid_offer(ssid: &str, password: &str, candidates: &[Candidate]) -> bool {
         && password
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+fn valid_offer(ssid: &str, password: &str, candidates: &[Candidate]) -> bool {
+    let mut seen = HashSet::new();
+    valid_credentials(ssid, password)
         && (1..=4).contains(&candidates.len())
         && candidates.iter().all(|candidate| {
             let first = candidate.ip.octets()[0];
@@ -249,6 +289,10 @@ impl Arbitration {
     ) -> Result<Decision, Error> {
         use Decision::*;
         use Kind::*;
+        // A preparation lease never owns an invitation or retires its id.
+        if frame.preparation() {
+            return Ok(Deliver);
+        }
         let id = frame.request_id;
         if self.ended.contains(&id) {
             return if outbound {
@@ -261,6 +305,15 @@ impl Arbitration {
         if self.ended.len() >= 4096 {
             return Err(Error::QueueFull);
         }
+        if matches!(frame.reason, Some(Reason::GoReady | Reason::GoSkip)) {
+            return if self.active == Some((id, DirectGo)) {
+                Ok(Deliver)
+            } else if outbound {
+                Err(Error::SessionMismatch)
+            } else {
+                Ok(Ignore)
+            };
+        }
         if frame.kind == DirectEnd {
             self.ended.insert(id);
             if self.active.is_some_and(|(active, _)| active == id) {
@@ -271,7 +324,7 @@ impl Arbitration {
         }
         if let Some((active, phase)) = self.active {
             if active == id {
-                if frame.kind == DirectRequest || phase == DirectOffer {
+                if frame.kind == DirectRequest || phase == DirectOffer || phase == frame.kind {
                     return Ok(Ignore);
                 }
             } else if local == Role::Windows && !outbound {

@@ -89,6 +89,7 @@ namespace PhoneBridge.Interop
         internal static Stream Configure(TcpClient socket)
         {
             socket.NoDelay = true;
+            socket.SendBufferSize = socket.ReceiveBufferSize = 4 * 1024 * 1024;
             socket.ReceiveTimeout = 5000;
             socket.SendTimeout = 5000;
             return socket.GetStream();
@@ -173,7 +174,8 @@ namespace PhoneBridge.Interop
             ReadExactly(stream, header, 1);
             int length = (header[0] << 24) | (header[1] << 16) | (header[2] << 8) | header[3];
             bool control = header[4] == 1 && length >= 2 && length <= (smallTransferPath ? 8193 : 32769);
-            bool data = smallTransferPath && header[4] == 2 && length >= 26 && length <= 8217;
+            // The native session enforces 8217 on paths without RFCOMM_PIPELINE_V1.
+            bool data = smallTransferPath && header[4] == 2 && length >= 26 && length <= 16409;
             if (!control && !data)
                 throw new InvalidDataException("Invalid LAN control frame.");
             var frame = new byte[4 + length];

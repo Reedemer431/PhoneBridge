@@ -33,6 +33,7 @@
         "displayName": "example.bin",
         "isClipboard": false,
         "direction": "INBOUND",
+        "batch": {"count": 2, "completed": 2, "bytes": 4294967314, "total": 4294967314, "elapsedMs": 75123},
         "bytesTransferred": 4294967313,
         "totalBytes": 4294967313,
         "phase": "COMPLETED",

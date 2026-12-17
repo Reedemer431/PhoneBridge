@@ -36,4 +36,11 @@ class ReceiveLocationTest {
             checkpointOffset(5, 5, "digest") { throw SecurityException() }
         }
     }
+
+    @Test fun progressStepScalesSmoothlyWithTransferSize() {
+        assertEquals(512L * 1024L, PhoneTransfers.progressStepBytes(null))
+        assertEquals(256L * 1024L, PhoneTransfers.progressStepBytes(3L * 1024L * 1024L))
+        assertEquals(512L * 1024L, PhoneTransfers.progressStepBytes(25L * 1024L * 1024L))
+        assertEquals(2L * 1024L * 1024L, PhoneTransfers.progressStepBytes(512L * 1024L * 1024L))
+    }
 }

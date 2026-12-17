@@ -288,6 +288,16 @@ namespace PhoneBridge.Desktop.Contracts
                     AppendBool(sb, "isClipboard", tx.IsClipboard, true);
                     AppendString(sb, "direction", tx.Direction.ToString(), true);
                     AppendLong(sb, "bytesTransferred", tx.BytesTransferred, true);
+                    if (tx.BatchCount > 1)
+                    {
+                        sb.Append(",\"batch\":{");
+                        AppendLong(sb, "count", tx.BatchCount, false);
+                        AppendLong(sb, "completed", tx.BatchCompleted, true);
+                        AppendLong(sb, "bytes", tx.BatchBytes, true);
+                        if (tx.BatchTotal.HasValue) AppendLong(sb, "total", tx.BatchTotal.Value, true);
+                        if (tx.BatchElapsedMs.HasValue) AppendLong(sb, "elapsedMs", tx.BatchElapsedMs.Value, true);
+                        sb.Append("}");
+                    }
                     sb.Append(",\"totalBytes\":");
                     if (tx.TotalBytes.HasValue)
                     {

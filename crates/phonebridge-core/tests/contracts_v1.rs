@@ -2,7 +2,10 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use phonebridge_core::host::{EventKind, HostEvent, Registry, Status};
-use phonebridge_core::{Error, Link, Role, Session};
+use phonebridge_core::transfer::{
+    BatchItem, Block, BluetoothBatch, DataPath, RFCOMM_PIPELINE, TransferError,
+};
+use phonebridge_core::{Error, Link, Role, Session, TransferEvent, TransferSupport};
 use serde_json::{Value, json};
 
 fn vectors() -> Value {
@@ -23,6 +26,245 @@ fn json_packet(text: &[u8]) -> Vec<u8> {
 
 fn payload(frame: &[u8]) -> Value {
     serde_json::from_slice(&frame[5..]).unwrap()
+}
+
+#[test]
+fn lan_priority_requires_explicit_lan_transfer_echo_and_is_independent_of_pause() {
+    let link = Link::Lan;
+    let priority = json!("LAN_PRIORITY_V1");
+    let batch = json!("LAN_BATCH_STREAM_V1");
+    for stream in [false, true] {
+        for (supports, pause) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut phone = Session::with_direct_support(Role::Android, "pair".into()).unwrap();
+            let mut pc = Session::with_direct_support(Role::Windows, "pair".into()).unwrap();
+            let mut hello = payload(&phone.on_authenticated(link).unwrap().unwrap().bytes);
+            let caps = hello["capabilities"].as_array_mut().unwrap();
+            assert!(caps.contains(&priority) && caps.contains(&batch));
+            caps.retain(|c| stream || c != &batch);
+            caps.retain(|c| (supports || c != &priority) && (pause || c != "LAN_PAUSE_V1"));
+            pc.on_authenticated(link).unwrap();
+            let ack = pc
+                .receive(link, &packet(&hello))
+                .unwrap()
+                .outgoing
+                .unwrap()
+                .bytes;
+            let body = payload(&ack);
+            let echoed = body["capabilities"].as_array().unwrap();
+            assert_eq!(echoed.contains(&priority), supports);
+            assert_eq!(echoed.contains(&batch), stream);
+            assert_eq!(echoed.contains(&json!("LAN_PAUSE_V1")), pause);
+            assert!(phone.receive(link, &ack).unwrap().close.is_none());
+            assert!(phone.transfer_ready(link));
+        }
+    }
+    for path in [Link::Lan, Link::Rfcomm] {
+        let mut phone = Session::with_direct_support(Role::Android, "pair".into()).unwrap();
+        let mut pc = Session::with_direct_support(Role::Windows, "pair".into()).unwrap();
+        let hello = phone.on_authenticated(path).unwrap().unwrap().bytes;
+        pc.on_authenticated(path).unwrap();
+        let mut ack = payload(&pc.receive(path, &hello).unwrap().outgoing.unwrap().bytes);
+        ack["capabilities"] = json!(["NOTIFICATION_ACK", priority]);
+        assert_eq!(
+            phone.receive(path, &packet(&ack)).unwrap().close,
+            Some(Error::UnsupportedFeature)
+        );
+    }
+}
+
+#[test]
+fn rfcomm_pipeline_requires_12_and_explicit_small_transfer_echo() {
+    let link = Link::Rfcomm;
+    let legacy = TransferSupport {
+        lan: true,
+        rfcomm: true,
+    };
+    for (phone_new, pc_new) in [(false, false), (true, false), (false, true), (true, true)] {
+        let make = |role, new| {
+            if new {
+                Session::with_direct_support(role, "pair".into()).unwrap()
+            } else {
+                Session::with_transfer_support(role, "pair".into(), legacy).unwrap()
+            }
+        };
+        let mut phone = make(Role::Android, phone_new);
+        let mut pc = make(Role::Windows, pc_new);
+        let hello = phone.on_authenticated(link).unwrap().unwrap().bytes;
+        let offered = payload(&hello);
+        if !phone_new {
+            assert_eq!(offered["minor"], 1);
+            assert_eq!(
+                offered["capabilities"],
+                vectors()["bluetoothHello"]["payload"]["capabilities"]
+            );
+        }
+        pc.on_authenticated(link).unwrap();
+        let ack = pc.receive(link, &hello).unwrap().outgoing.unwrap().bytes;
+        let enabled = phone_new && pc_new;
+        if !enabled {
+            assert_eq!(
+                payload(&ack)["capabilities"],
+                vectors()["bluetoothHelloAck"]["payload"]["capabilities"]
+            );
+        }
+        phone.receive(link, &ack).unwrap();
+        for session in [&mut pc, &mut phone] {
+            assert_eq!(session.rfcomm_pipeline(), enabled);
+            assert_eq!(
+                session.rfcomm_data_path().block_limit().unwrap(),
+                if enabled { 16384 } else { 8192 }
+            );
+            session.disconnect(link);
+            assert!(!session.rfcomm_pipeline());
+            assert!(session.rfcomm_data_path().block_limit().is_err());
+        }
+        let lan = phone.on_authenticated(Link::Lan).unwrap().unwrap();
+        assert!(
+            !payload(&lan.bytes)["capabilities"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(RFCOMM_PIPELINE))
+        );
+    }
+}
+
+#[test]
+fn rfcomm_pipeline_legacy_12_and_inconsistent_ack() {
+    for caps in [
+        json!([
+            "NOTIFICATION_ACK",
+            "RFCOMM_SMALL_TRANSFER",
+            "WIFI_DIRECT_BOOTSTRAP"
+        ]),
+        json!(["NOTIFICATION_ACK", RFCOMM_PIPELINE]),
+    ] {
+        let link = Link::Rfcomm;
+        let mut phone = Session::with_direct_support(Role::Android, "pair".into()).unwrap();
+        let mut pc = Session::with_direct_support(Role::Windows, "pair".into()).unwrap();
+        let mut hello = payload(&phone.on_authenticated(link).unwrap().unwrap().bytes);
+        hello["capabilities"] = caps.clone();
+        pc.on_authenticated(link).unwrap();
+        let mut ack = payload(
+            &pc.receive(link, &packet(&hello))
+                .unwrap()
+                .outgoing
+                .unwrap()
+                .bytes,
+        );
+        assert_eq!(ack["minor"], 2);
+        assert!(!pc.rfcomm_pipeline());
+        assert!(
+            !ack["capabilities"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(RFCOMM_PIPELINE))
+        );
+        ack["capabilities"] = caps;
+        let event = phone.receive(link, &packet(&ack)).unwrap();
+        if pc.transfer_ready(link) {
+            assert!(event.close.is_none());
+            assert_eq!(phone.rfcomm_data_path().block_limit().unwrap(), 8192);
+        } else {
+            assert_eq!(event.close, Some(Error::UnsupportedFeature));
+        }
+        assert!(!phone.rfcomm_pipeline());
+    }
+}
+
+#[test]
+fn rfcomm_cannot_upgrade_a_live_path_by_repeating_the_handshake() {
+    let link = Link::Rfcomm;
+    let mut phone = Session::with_direct_support(Role::Android, "pair".into()).unwrap();
+    let mut pc = Session::with_direct_support(Role::Windows, "pair".into()).unwrap();
+    let proposal = phone.on_authenticated(link).unwrap().unwrap().bytes;
+    let mut hello = payload(&proposal);
+    hello["capabilities"] = json!(["NOTIFICATION_ACK", "RFCOMM_SMALL_TRANSFER"]);
+    pc.on_authenticated(link).unwrap();
+    let mut ack = payload(
+        &pc.receive(link, &packet(&hello))
+            .unwrap()
+            .outgoing
+            .unwrap()
+            .bytes,
+    );
+    phone.receive(link, &packet(&ack)).unwrap();
+    ack["capabilities"] = payload(&proposal)["capabilities"].clone();
+    assert!(matches!(
+        pc.receive(link, &proposal),
+        Err(Error::SessionMismatch)
+    ));
+    assert!(matches!(
+        phone.receive(link, &packet(&ack)),
+        Err(Error::SessionMismatch)
+    ));
+    assert!(!phone.rfcomm_pipeline() && !pc.rfcomm_pipeline());
+}
+
+#[test]
+fn rfcomm_pipeline_checks_header_frame_and_batch_before_write() {
+    let link = Link::Rfcomm;
+    for (pipeline, limit) in [(false, 8192usize), (true, 16384)] {
+        for streamed in [false, true] {
+            let mut phone = Session::with_direct_support(Role::Android, "pair".into()).unwrap();
+            let mut pc = Session::with_direct_support(Role::Windows, "pair".into()).unwrap();
+            let mut hello = payload(&phone.on_authenticated(link).unwrap().unwrap().bytes);
+            if !pipeline {
+                hello["capabilities"]
+                    .as_array_mut()
+                    .unwrap()
+                    .retain(|cap| cap != RFCOMM_PIPELINE);
+            }
+            pc.on_authenticated(link).unwrap();
+            let ack = pc.receive(link, &packet(&hello)).unwrap().outgoing.unwrap();
+            phone.receive(link, &ack.bytes).unwrap();
+            let item = BatchItem {
+                batch_id: uuid::Uuid::new_v4(),
+                transfer_id: uuid::Uuid::new_v4(),
+                index: 0,
+                count: 1,
+                total_bytes: 65536,
+                batch_total_bytes: 65536,
+            };
+            let mut batch = BluetoothBatch::admit_on(&[item], phone.rfcomm_data_path()).unwrap();
+            for size in [limit, limit + 1] {
+                let offset = if size == limit { 0 } else { limit as u64 };
+                let mut frame = Vec::new();
+                Block::write(
+                    DataPath::LanData,
+                    &mut frame,
+                    item.transfer_id,
+                    offset,
+                    &vec![7; size],
+                )
+                .unwrap();
+                let mut input = &frame[..];
+                let event = if streamed {
+                    phone.receive_next(link, &mut input).map(Option::unwrap)
+                } else {
+                    phone.receive(link, &frame)
+                };
+                if size == limit {
+                    let Some(TransferEvent::Block(block)) = event.unwrap().transfer else {
+                        panic!()
+                    };
+                    assert_eq!(batch.accept_block(&block, |_| Ok(())), Ok(limit as u64));
+                } else {
+                    assert!(matches!(event, Err(Error::InvalidFrame)));
+                    assert!(!phone.transfer_ready(link) && !phone.rfcomm_pipeline());
+                    if streamed {
+                        assert_eq!(input.len(), frame.len() - 5);
+                    }
+                    let block = Block::read(DataPath::LanData, &mut &frame[..])
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(
+                        batch.accept_block(&block, |_| panic!()),
+                        Err(TransferError::InvalidFrame)
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]

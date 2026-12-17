@@ -1,4 +1,31 @@
 {
+  "stream": {
+    "capability": "LAN_BATCH_STREAM_V1",
+    "endPrefixHex": "0000001904",
+    "fileCounts": [1, 10, 50, 64],
+    "allowed": ["LAN_DATA"],
+    "openPerItem": true
+  },
+  "priority": {
+    "capability": "LAN_PRIORITY_V1",
+    "perDirection": {"regular": 1, "fast": 1, "legacy": 1, "rfcomm": 1},
+    "batches": [
+      {"bytes": 0, "clipboard": false, "rank": 1},
+      {"bytes": 262143, "clipboard": false, "rank": 1},
+      {"bytes": 262144, "clipboard": false, "rank": 2},
+      {"bytes": 5242880, "clipboard": false, "rank": 2},
+      {"bytes": 5242881, "clipboard": false, "rank": 3},
+      {"bytes": null, "clipboard": false, "rank": 3},
+      {"bytes": 5242881, "clipboard": true, "rank": 1}
+    ]
+  },
+  "pipeline": {
+    "capability": "RFCOMM_PIPELINE_V1",
+    "blockBytes": 16384,
+    "progressBytes": 32768,
+    "windowBlocks": [8, 2],
+    "creditFrames": ["ACCEPT", "PROGRESS"]
+  },
   "dataFrames": [
     {
       "path": "RFCOMM",
@@ -19,6 +46,18 @@
       "allowed": false
     },
     {
+      "path": "RFCOMM_PIPELINE",
+      "rawBytes": 16384,
+      "prefixAndKindHex": "0000401902",
+      "allowed": true
+    },
+    {
+      "path": "RFCOMM_PIPELINE",
+      "rawBytes": 16385,
+      "prefixAndKindHex": "0000401a02",
+      "allowed": false
+    },
+    {
       "path": "LAN_DATA",
       "rawBytes": 262144,
       "prefixAndKindHex": "0004001902",
@@ -36,6 +75,21 @@
       "prefixAndKindHex": "0000001a02",
       "allowed": false
     }
+  ],
+  "routes": [
+    {"total": 1, "highSpeed": true, "autoDirect": true, "initial": "HIGH_SPEED", "after3500ms": "HIGH_SPEED", "after6499ms": "HIGH_SPEED", "after6500ms": "HIGH_SPEED"},
+    {"total": 5242880, "highSpeed": true, "autoDirect": false, "initial": "HIGH_SPEED", "after3500ms": "HIGH_SPEED", "after6499ms": "HIGH_SPEED", "after6500ms": "HIGH_SPEED"},
+    {"total": null, "highSpeed": true, "autoDirect": true, "initial": "HIGH_SPEED", "after3500ms": "HIGH_SPEED", "after6499ms": "HIGH_SPEED", "after6500ms": "HIGH_SPEED"},
+    {"total": 262143, "highSpeed": false, "autoDirect": true, "initial": "RFCOMM", "after3500ms": "RFCOMM", "after6499ms": "RFCOMM", "after6500ms": "RFCOMM"},
+    {"total": 262144, "highSpeed": false, "autoDirect": false, "initial": "RFCOMM", "after3500ms": "RFCOMM", "after6499ms": "RFCOMM", "after6500ms": "RFCOMM"},
+    {"total": 262144, "highSpeed": false, "autoDirect": true, "initial": "LARGE_BATCH", "after3500ms": "WAIT", "after6499ms": "WAIT", "after6500ms": "RFCOMM"},
+    {"total": 5242880, "highSpeed": false, "autoDirect": true, "initial": "LARGE_BATCH", "after3500ms": "WAIT", "after6499ms": "WAIT", "after6500ms": "RFCOMM"},
+    {"total": 5242881, "highSpeed": false, "autoDirect": true, "initial": "PAUSED_BLUETOOTH_ONLY", "after3500ms": "PAUSED_BLUETOOTH_ONLY", "after6499ms": "PAUSED_BLUETOOTH_ONLY", "after6500ms": "PAUSED_BLUETOOTH_ONLY"},
+    {"total": null, "highSpeed": false, "autoDirect": true, "initial": "PAUSED_BLUETOOTH_ONLY", "after3500ms": "PAUSED_BLUETOOTH_ONLY", "after6499ms": "PAUSED_BLUETOOTH_ONLY", "after6500ms": "PAUSED_BLUETOOTH_ONLY"},
+    {"total": 262144, "highSpeed": false, "autoDirect": true, "initial": "LARGE_BATCH", "after3500ms": "RFCOMM", "after6499ms": "RFCOMM", "after6500ms": "RFCOMM", "eventAt3500ms": "FAILED"},
+    {"total": 5242880, "highSpeed": false, "autoDirect": true, "initial": "LARGE_BATCH", "after3500ms": "HIGH_SPEED", "after6499ms": "HIGH_SPEED", "after6500ms": "HIGH_SPEED", "eventAt3500ms": "READY"},
+    {"total": 5242881, "highSpeed": false, "autoDirect": true, "initial": "PAUSED_BLUETOOTH_ONLY", "after3500ms": "PAUSED_BLUETOOTH_ONLY", "after6499ms": "PAUSED_BLUETOOTH_ONLY", "after6500ms": "PAUSED_BLUETOOTH_ONLY", "eventAt3500ms": "FAILED"},
+    {"total": null, "highSpeed": false, "autoDirect": true, "initial": "PAUSED_BLUETOOTH_ONLY", "after3500ms": "PAUSED_BLUETOOTH_ONLY", "after6499ms": "PAUSED_BLUETOOTH_ONLY", "after6500ms": "PAUSED_BLUETOOTH_ONLY", "eventAt3500ms": "FAILED"}
   ],
   "operations": [
     {

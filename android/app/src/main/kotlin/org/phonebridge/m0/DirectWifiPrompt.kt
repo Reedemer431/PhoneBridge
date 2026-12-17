@@ -26,6 +26,8 @@ internal class DirectWifiPrompt(private val context: Context) {
     private val mutablePending = MutableStateFlow<String?>(null)
     val pending = mutablePending.asStateFlow()
     private var foregroundOwner: Any? = null
+    private var showPanel: ((String) -> Unit)? = null
+    val wifiOff get() = wifi?.isWifiEnabled == false
     private var active: Request? = null
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -39,7 +41,8 @@ internal class DirectWifiPrompt(private val context: Context) {
         }
     }
 
-    fun request(result: (Boolean) -> Unit): Closeable {
+    @Suppress("DEPRECATION")
+    fun request(quiet: Boolean, result: (Boolean) -> Unit): Closeable {
         val request = Request(result)
         main.post {
             if (request.cancelled.get()) return@post
@@ -57,10 +60,16 @@ internal class DirectWifiPrompt(private val context: Context) {
                 return@post
             }
             active = request
-            if (wifi.isWifiEnabled) complete(request, true)
-            else {
-                mutablePending.value = request.id
-                updateNotification()
+            when {
+                wifi.isWifiEnabled -> complete(request, true)
+                runCatching { wifi.setWifiEnabled(true) }.getOrDefault(false) -> {
+                    main.postDelayed({
+                        if (active === request && !request.cancelled.get()) {
+                            if (wifi.isWifiEnabled) complete(request, true) else present(request, quiet)
+                        }
+                    }, 2_500)
+                }
+                else -> present(request, quiet)
             }
         }
         return Closeable {
@@ -69,14 +78,24 @@ internal class DirectWifiPrompt(private val context: Context) {
         }
     }
 
-    fun resumed(owner: Any) {
+    private fun present(request: Request, quiet: Boolean) {
+        if (quiet && foregroundOwner == null) return complete(request, false)
+        mutablePending.value = request.id
+        showPanel?.invoke(request.id)
+        updateNotification()
+    }
+
+    fun resumed(owner: Any, launch: (String) -> Unit) {
         foregroundOwner = owner
+        showPanel = launch
+        pending.value?.let(launch)
         updateNotification()
     }
 
     fun paused(owner: Any) {
         if (foregroundOwner !== owner) return
         foregroundOwner = null
+        showPanel = null
         updateNotification()
     }
 

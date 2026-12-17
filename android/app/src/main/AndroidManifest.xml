@@ -52,7 +52,6 @@
                   android:roundIcon="@mipmap/ic_launcher_pb2"
                   android:theme="@style/Theme.PhoneBridge.Transparent"
                   android:excludeFromRecents="true"
-                  android:noHistory="true"
                   android:taskAffinity="">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

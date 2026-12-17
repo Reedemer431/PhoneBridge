@@ -101,7 +101,12 @@ internal class AndroidLiveGateway(
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     android.widget.Toast.makeText(context, event.userMessage, android.widget.Toast.LENGTH_SHORT).show()
                 }
-        }, { reason -> transport.requestDirect(reason) }) }
+        },
+        // PhoneLanLink needs transfers during construction. Resolve transport only on callback.
+        requestDirect = { reason -> transport.requestDirect(reason) },
+        requestTurbo = { fallback -> transport.requestTurbo(fallback) },
+        warmStart = { transport.warmStart() },
+    ) }
     private val shares by lazy { ComputerShare(context, ::refreshShareTarget) { _, _ -> notifyDropCapsuleChanged() } }
 
     private fun refreshShareTarget() {
@@ -411,7 +416,7 @@ internal class AndroidLiveGateway(
         connectionPreferences.edit().putBoolean("bluetooth_backup", enabled).apply()
         transport.setBluetoothBackup(enabled)
         updateSnapshot { it.copy(android = it.android.copy(bluetoothBackup = enabled)) }
-        accepted(if (enabled) "已开启蓝牙备用连接" else "已关闭蓝牙备用连接")
+        accepted(if (enabled) "已开启蓝牙连接" else "已关闭蓝牙连接")
     }
 
     override fun onRemoved(key: String) = capture.remove(key)
@@ -766,6 +771,9 @@ internal class AndroidLiveGateway(
         }
         return accepted("正在解除绑定。")
     }
+    fun preparePicker() = transport.preparePicker()
+    fun warmSend() = transport.warm()
+
     fun captureSharedSources(uris: List<Uri>, text: String?, grant: ShareGrant): List<PhoneTransferSource> {
         val sources = ArrayList<PhoneTransferSource>()
         try {
@@ -790,10 +798,17 @@ internal class AndroidLiveGateway(
         }
     }
 
-    fun sendShare(origin: String, sources: List<PhoneTransferSource>): UiCommandResult {
-        if (origin.isEmpty() || state.value.binding.bindingId != origin)
+    fun sendShare(
+        origin: String,
+        sources: List<PhoneTransferSource>,
+        preparationLease: java.io.Closeable? = null,
+        onPrepared: ((Boolean) -> Unit)? = null,
+    ): UiCommandResult {
+        if (origin.isEmpty() || state.value.binding.bindingId != origin) {
+            runCatching { preparationLease?.close() }
             return PhoneTransfers.failure(UiErrorCode.SESSION_MISMATCH)
-        return transfers.enqueue(sources.size, origin) { sources[it] }
+        }
+        return transfers.enqueue(sources.size, origin, preparationLease, onPrepared) { sources[it] }
     }
 
     fun captureAndSubmitShareAsync(
@@ -803,53 +818,65 @@ internal class AndroidLiveGateway(
         shortcut: String?,
         grant: ShareGrant,
         fromDrop: Boolean = false,
-        onCaptureFinished: (() -> Unit)? = null,
+        onCaptureFinished: ((Boolean) -> Unit)? = null,
     ) {
         if (!shareMatches(origin, boundTargetBindingId(), shortcut)) {
             grant.close()
-            onCaptureFinished?.invoke()
+            onCaptureFinished?.invoke(false)
             showToast(if (origin.isEmpty()) "请先绑定电脑" else "电脑已更换，请重新分享")
             return
         }
-        shareScope.launch {
-            var sources = emptyList<PhoneTransferSource>()
-            var submitted = false
-            try {
+        val preparationLease = if (uris.isNotEmpty()) preparePicker() else null
+        var handedToCoroutine = false
+        try {
+            shareScope.launch {
+                var sources = emptyList<PhoneTransferSource>()
+                var submitted = false
+                var leaseTransferred = false
+                val preparing = Runnable { showToast("正在准备文件") }
+                if (uris.isNotEmpty()) mainHandler.postDelayed(preparing, 500)
                 try {
                     sources = captureSharedSources(uris, text, grant)
-                } finally {
-                    onCaptureFinished?.invoke()
-                }
-                if (!mutableDirect.value.link.manuallyDisconnected &&
-                    mutableDirect.value.link.mode == LinkMode.DISCONNECTED
-                ) {
-                    if (permissions().isGranted(PermissionKey.LOCAL_NETWORK)) transport.startDiscovery()
-                    transport.retryConnection()
-                    withTimeoutOrNull(12_000L) {
-                        mutableDirect.first { it.link.mode != LinkMode.DISCONNECTED || it.binding.bindingId != origin }
+                    if (!mutableDirect.value.link.manuallyDisconnected &&
+                        mutableDirect.value.link.mode == LinkMode.DISCONNECTED
+                    ) {
+                        if (permissions().isGranted(PermissionKey.LOCAL_NETWORK)) transport.startDiscovery()
+                        transport.retryConnection()
+                        withTimeoutOrNull(12_000L) {
+                            mutableDirect.first { it.link.mode != LinkMode.DISCONNECTED || it.binding.bindingId != origin }
+                        }
                     }
+                    if (!shareMatches(origin, boundTargetBindingId(), shortcut)) {
+                        showToast("设备连接已变化，请重新分享")
+                        return@launch
+                    }
+                    val result = sendShare(origin, sources, preparationLease, onCaptureFinished)
+                    leaseTransferred = true
+                    submitted = result.accepted
+                    showToast(if (submitted) "已加入发送队列" else result.userMessage)
+                } catch (error: Exception) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    val hint = when {
+                        error is TransferFailure && error.code == "SOURCE_RESELECT_REQUIRED" && fromDrop ->
+                            "未获得拖放读取权限，请使用系统分享"
+                        error is TransferFailure && error.code == "INVALID_ARGUMENT" ->
+                            "分享内容超出大小或数量限制，请精简后重试"
+                        else -> "无法读取分享内容，请检查授权并重新选择"
+                    }
+                    showToast(hint)
+                } finally {
+                    mainHandler.removeCallbacks(preparing)
+                    if (!submitted) {
+                        sources.forEach { runCatching { it.close() } }
+                        onCaptureFinished?.invoke(false)
+                    }
+                    if (!leaseTransferred) runCatching { preparationLease?.close() }
+                    grant.close()
                 }
-                if (!shareMatches(origin, boundTargetBindingId(), shortcut)) {
-                    showToast("设备连接已变化，请重新分享")
-                    return@launch
-                }
-                val result = sendShare(origin, sources)
-                submitted = result.accepted
-                showToast(if (submitted) "已加入发送队列" else result.userMessage)
-            } catch (error: Exception) {
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                val hint = when {
-                    error is TransferFailure && error.code == "SOURCE_RESELECT_REQUIRED" && fromDrop ->
-                        "未获得拖放读取权限，请使用系统分享"
-                    error is TransferFailure && error.code == "INVALID_ARGUMENT" ->
-                        "分享内容超出大小或数量限制，请精简后重试"
-                    else -> "无法读取分享内容，请检查授权并重新选择"
-                }
-                showToast(hint)
-            } finally {
-                if (!submitted) sources.forEach { runCatching { it.close() } }
-                grant.close()
             }
+            handedToCoroutine = true
+        } finally {
+            if (!handedToCoroutine) runCatching { preparationLease?.close() }
         }
     }
 
@@ -866,19 +893,31 @@ internal class AndroidLiveGateway(
     fun releaseTemporaryClipboard() = transferClipboard.clear()
     fun releaseDirect() { transport.enableDirect(false) }
 
-    override fun sendFiles(sourceRefs: List<String>, knownSizesBytes: List<Long?>): UiCommandResult =
-        transfers.enqueue(sourceRefs.size) { index ->
+    override fun sendFiles(sourceRefs: List<String>, knownSizesBytes: List<Long?>): UiCommandResult {
+        val lease = if (sourceRefs.isNotEmpty()) preparePicker() else null
+        return transfers.enqueue(sourceRefs.size, preparationLease = lease) { index ->
             PhoneTransferSource.document(context.contentResolver, Uri.parse(sourceRefs[index]))
         }
+    }
 
     override fun sendCurrentClipboard(): UiCommandResult {
         transfers.rejection()?.let { return it }
         if (clipboardFocus == null) return PhoneTransfers.failure(UiErrorCode.CLIPBOARD_BUSY)
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+        val lease = if (runCatching { clipboard?.primaryClipDescription?.hasMimeType("image/*") }.getOrNull() == true)
+            preparePicker() else null
         val source = try { transferClipboard.source() }
         catch (error: TransferFailure) {
+            runCatching { lease?.close() }
             return PhoneTransfers.failure(UiErrorCode.entries.firstOrNull { it.name == error.code } ?: UiErrorCode.PLATFORM_ERROR)
-        } catch (_: SecurityException) { return PhoneTransfers.failure(UiErrorCode.CLIPBOARD_BUSY) }
-        val accepted = transfers.enqueue(1) { source }
+        } catch (_: SecurityException) {
+            runCatching { lease?.close() }
+            return PhoneTransfers.failure(UiErrorCode.CLIPBOARD_BUSY)
+        } catch (error: RuntimeException) {
+            runCatching { lease?.close() }
+            throw error
+        }
+        val accepted = transfers.enqueue(1, preparationLease = lease) { source }
         if (!accepted.accepted) source.close()
         return accepted
     }

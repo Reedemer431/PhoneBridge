@@ -11,6 +11,8 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PhoneBridge.Desktop.Contracts;
 using PhoneBridge.Interop;
 using static WindowsM3Lifecycle;
@@ -39,6 +41,8 @@ internal static class WindowsM3DirectTransfer
                     DiscoverOrdinaryLan(dispatcher, server, client, wrong, "manual-hotspot", "wlan-fixture", "192.0.2.22", "192.0.2.1", "255.255.255.0", 24);
                     DiscoverOrdinaryLan(dispatcher, server, client, wrong, "usb-rndis", "rndis-fixture", "198.51.100.6", "198.51.100.1", "255.255.255.240", 28);
                     CheckManualPause(Path.Combine(folder, "manual-pause"), server, client);
+                    CheckPipeline(Path.Combine(folder, "pipeline"), server, client);
+                    CheckBatchStreams(Path.Combine(folder, "batch"), server, client);
                     RunScenario(dispatcher, folder, address, server, client, wrong);
                 }
             }
@@ -144,7 +148,7 @@ internal static class WindowsM3DirectTransfer
                     {
                         Require(pending != null, "pending connection reached TLS before manual disconnect");
                         WriteRange(data, id, bytes, 0, Prefix);
-                        Require(initial.Expect("PROGRESS").Size("offset") == Prefix, "recorded prefix before manual disconnect");
+                        initial.ExpectProgress(batch, id, 0, Prefix);
                         receiver.SetPaused(true);
                         Wait(() => transfers.Snapshot().Any(it => it.Id == id && it.OperationId == batch &&
                             it.Phase == TransferPhase.PAUSED_DISCONNECTED && it.Reason == UiErrorCode.LINK_UNAVAILABLE &&
@@ -172,7 +176,7 @@ internal static class WindowsM3DirectTransfer
                         "reconnect resumes original verified prefix");
                     using (var data = resumed.Data(resumed.Expect("DATA_GRANT"), batch, id))
                         WriteRange(data, id, bytes, Prefix, Size);
-                    Require(resumed.Expect("PROGRESS").Size("offset") == Size, "resumed data reaches final offset");
+                    resumed.ExpectProgress(batch, id, Prefix, Size);
                     resumed.Send("FINISH", batch, id, ("sizeBytes", Size), ("sha256", digest));
                     Require(resumed.Expect("COMMITTED").Text("sha256") == digest &&
                         File.ReadAllBytes(Path.Combine(folder, "pb-direct-inbound.bin")).SequenceEqual(bytes),
@@ -198,6 +202,160 @@ internal static class WindowsM3DirectTransfer
                 accept.Wait(5000);
             }
         }
+    }
+
+    internal static void RunBenchmark(string folder)
+    {
+        string keyName = "PhoneBridge batch " + Guid.NewGuid().ToString("N");
+        try
+        {
+            using (var server = LanIdentity.Load(keyName))
+            using (var client = MakeCertificate(keyName + "-peer"))
+                CheckBatchStreams(folder, server, client, typeof(DesktopTransfer).Assembly.GetName().Version.Minor >= 3);
+        }
+        finally
+        {
+            foreach (string name in new[] { keyName, keyName + "-peer" })
+                if (CngKey.Exists(name)) using (var key = CngKey.Open(name)) key.Delete();
+        }
+    }
+
+    private static void CheckBatchStreams(string folder, LanIdentity server, X509Certificate2 client, bool? mode = null)
+    {
+        Directory.CreateDirectory(folder);
+        foreach (bool reuse in mode.HasValue ? new[] { mode.Value } : new[] { false, true })
+        foreach (int count in new[] { 1, 10, 50, 64 })
+        {
+            var binding = Guid.NewGuid().ToString("D");
+            var lan = new TcpListener(IPAddress.Loopback, 0);
+            lan.Start();
+            int connections = 0;
+            var pin = LanIdentity.PublicKeyFingerprint(client);
+            using (var transfers = new DesktopTransfer(binding, Port(lan), () => folder, (_, __) => UiErrorCode.NONE,
+                () => { }, (_, __) => { }, _ => { }))
+            using (var receiver = new DesktopLanReceiver(binding, _ => { }, transfers, (_, __) => { }))
+            {
+                var listener = Accept(lan, socket => {
+                    Interlocked.Increment(ref connections);
+                    receiver.Run(socket, server, pin);
+                });
+                try
+                {
+                    var caps = reuse ? Lan.Capabilities.Concat(new[] { "LAN_BATCH_STREAM_V1", "LAN_PRIORITY_V1" }).ToArray() : Lan.Capabilities;
+                    using (var peer = new Peer(IPAddress.Loopback, Port(lan), client, server.Fingerprint, binding,
+                        Guid.NewGuid().ToString("D"), false, caps))
+                    {
+                        Wait(() => transfers.CanSend() == null, "batch negotiation");
+                        var jpeg = mode.HasValue && count == 50 ? CreateJpeg() : null;
+                        var process = System.Diagnostics.Process.GetCurrentProcess();
+                        var cpu = process.TotalProcessorTime;
+                        int handles = process.HandleCount;
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        int tls = peer.SendBatch(count, reuse, jpeg: jpeg);
+                        watch.Stop();
+                        process.Refresh();
+                        Console.WriteLine("CPUms={0:F0} peakWorkingSet={1} handleDelta={2}",
+                            (process.TotalProcessorTime - cpu).TotalMilliseconds, process.PeakWorkingSet64,
+                            process.HandleCount - handles);
+                        process.Dispose();
+                        Require(connections - 1 == tls && tls == (reuse ? 1 : count), "data TCP/TLS count");
+                        Require(transfers.Snapshot().Count(x => x.Phase == TransferPhase.COMPLETED) == count, "batch receipts");
+                        Console.WriteLine("batch reuse={0} files={1} dataTCP={2} dataTLS={3} elapsedMs={4}",
+                            reuse, count, connections - 1, tls, watch.ElapsedMilliseconds);
+                        if (reuse && count == 10 && mode == null)
+                        {
+                            Require(peer.SendBatch(4, true, true) == 1, "zero and unknown length items share TLS");
+                            Require(peer.SendBatch(3, true, cancelMiddle: true) == 1, "canceled sibling preserves healthy TLS");
+                            peer.CheckConcurrentCancel(transfers, folder, cancelFast: true);
+                            peer.CheckConcurrentCancel(transfers, folder, cancelFast: false);
+                            Console.WriteLine("Batch cancel, wrong authorization, replay and independent lane cancellation verified.");
+                        }
+                        if (jpeg != null)
+                        {
+                            int checkedFiles = 0;
+                            foreach (var file in Directory.EnumerateFiles(folder, "*.jpg"))
+                            using (var check = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None))
+                            {
+                                Require(check.Length == jpeg.Length, "released JPG length");
+                                checkedFiles++;
+                            }
+                            Require(checkedFiles == 50, "all JPEG files released");
+                            Console.WriteLine("jpegBytes={0} exclusiveReopen={1}", jpeg.Length, checkedFiles);
+                        }
+                        if (mode != null && count == 64)
+                        {
+                            peer.MeasureLatency(transfers, folder, reuse, false);
+                            peer.MeasureLatency(transfers, folder, reuse, true);
+                        }
+                    }
+                }
+                finally { lan.Stop(); listener.GetAwaiter().GetResult(); }
+            }
+        }
+    }
+
+    // Encode one deterministic, synthetic JPEG outside the timer. Reuse the input bytes
+    // under different names, so the sender's image generation does not bias either build.
+    private static byte[] CreateJpeg()
+    {
+        const int width = 640, height = 480;
+        var pixels = new byte[width * height * 3];
+        new Random(230).NextBytes(pixels);
+        var encoder = new JpegBitmapEncoder { QualityLevel = 85 };
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 96, 96,
+            PixelFormats.Bgr24, null, pixels, width * 3)));
+        using (var output = new MemoryStream())
+        {
+            encoder.Save(output);
+            output.Position = 0;
+            var decoded = new JpegBitmapDecoder(output, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            Require(decoded.Frames.Single().PixelWidth == width, "valid JPEG source");
+            return output.ToArray();
+        }
+    }
+
+    private static void CheckPipeline(string folder, LanIdentity server, X509Certificate2 client)
+    {
+        Directory.CreateDirectory(folder);
+        var binding = Guid.NewGuid().ToString("D");
+        var marker = "PB-CLIP-" + Guid.NewGuid().ToString("N");
+        var bytes = System.Text.Encoding.UTF8.GetBytes(marker + new string('x', 12 * 16384 + 9));
+        var digest = Hash(bytes, bytes.Length);
+        var pin = LanIdentity.PublicKeyFingerprint(client);
+        var radio = new TcpListener(IPAddress.Loopback, 0);
+        radio.Start();
+        int copies = 0;
+        using (var transfers = new DesktopTransfer(binding, Port(radio), () => folder, (mime, value) => {
+            Require(bytes.SequenceEqual(value), "in-memory clipboard payload mismatch");
+            Interlocked.Increment(ref copies);
+            return UiErrorCode.NONE;
+        }, () => { }, (_, __) => { }, _ => { }))
+        using (var receiver = new DesktopLanReceiver(binding, _ => { }, transfers, (_, __) => { }))
+        {
+            var listener = Accept(radio, socket => receiver.RunSmallTransfer(socket, server, pin));
+            try
+            {
+                var caps = DirectHello.Capabilities.Concat(new[] { "RFCOMM_PIPELINE_V1" }).ToArray();
+                using (var phone = new Peer(IPAddress.Loopback, Port(radio), client, server.Fingerprint,
+                    binding, Guid.NewGuid().ToString("D"), true, caps))
+                {
+                    Wait(() => transfers.CanSend() == null, "pipeline handshake");
+                    phone.ExchangeClipboard(bytes, digest, transfers);
+                    Wait(() => !transfers.HasPending(), "pipeline commit");
+                    Require(copies == 1 && transfers.Snapshot().All(t => t.Phase == TransferPhase.COMPLETED),
+                        "clipboard delivered exactly once in each direction");
+                }
+            }
+            finally { radio.Stop(); listener.GetAwaiter().GetResult(); }
+        }
+        var binary = System.Text.Encoding.GetEncoding(28591);
+        var encodings = new[] { System.Text.Encoding.UTF8, System.Text.Encoding.Unicode, System.Text.Encoding.BigEndianUnicode };
+        foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var contents = binary.GetString(File.ReadAllBytes(file));
+            Require(!encodings.Any(enc => contents.Contains(binary.GetString(enc.GetBytes(marker)))), "plaintext clipboard on disk");
+        }
+        Console.WriteLine("RFCOMM_PIPELINE_V1 over loopback mTLS: both SHA-256 verified, 16 KiB blocks, 2/8 credit, 32 KiB ACK + tail, plaintextMatches=0.");
     }
 
     private static void RunScenario(Dispatcher dispatcher, string folder, IPAddress address, LanIdentity server,
@@ -247,7 +405,8 @@ internal static class WindowsM3DirectTransfer
             {
                 Wait(() => transfers.CanSend() == null, "Bluetooth small transfer available");
                 CheckSharedSourceFiles(blue, transfers, folder);
-                using (var normal = new Peer(IPAddress.Loopback, Port(lan), client, server.Fingerprint, binding, epoch, false, Lan.Capabilities))
+                using (var normal = new Peer(IPAddress.Loopback, Port(lan), client, server.Fingerprint, binding, epoch, false,
+                    Lan.Capabilities.Concat(new[] { "LAN_PRIORITY_V1" }).ToArray()))
                 {
                     Wait(() => dispatcher.Invoke(() => regularReady), "normal LAN ready");
                     // Since 2.0 an explicit user request can start Direct even on LAN.
@@ -258,7 +417,8 @@ internal static class WindowsM3DirectTransfer
                     using (var data = normal.Data(normal.Expect("DATA_GRANT"), batch, id))
                     {
                         WriteRange(data, id, bytes, 0, Prefix);
-                        Require(normal.Expect("PROGRESS").Size("offset") == Prefix, "verified prefix on original LAN");
+                        normal.ExpectProgress(batch, id, 0, Prefix);
+                        normal.CheckFastInbound(transfers, id, folder);
                         normal.Dispose();
                     }
                 }
@@ -292,7 +452,8 @@ internal static class WindowsM3DirectTransfer
                     catch (IOException) { }
                 }
                 Require(dispatcher.Invoke(() => direct.Snapshot()).Phase != WifiDirectPhase.READY, "missing LAN_TRANSFER never ready");
-                using (var high = new Peer(address, DirectLanLease.ListenPort, client, server.Fingerprint, binding, epoch, false, Lan.Capabilities))
+                using (var high = new Peer(address, DirectLanLease.ListenPort, client, server.Fingerprint, binding, epoch, false,
+                    Lan.Capabilities.Concat(new[] { "LAN_PRIORITY_V1", "LAN_PAUSE_V1" }).ToArray()))
                 {
                     Wait(() => dispatcher.Invoke(() => direct.Snapshot()).Phase == WifiDirectPhase.READY, "authenticated direct ready");
                     Require(lease.LocalAddress.Equals(address) && !lease.LocalAddress.Equals(IPAddress.Any), "GO listener bound only to the supplied interface address");
@@ -302,7 +463,7 @@ internal static class WindowsM3DirectTransfer
                     var continuation = high.Expect("ACCEPT");
                     Require(continuation.Size("offset") == Prefix && continuation.Text("prefixSha256") == Hash(bytes, Prefix), "verified resume prefix on direct");
                     using (var data = high.Data(high.Expect("DATA_GRANT"), batch, id)) WriteRange(data, id, bytes, Prefix, Size);
-                    Require(high.Expect("PROGRESS").Size("offset") == Size, "resumed final offset");
+                    high.ExpectProgress(batch, id, Prefix, Size);
                     high.Send("FINISH", batch, id, ("sizeBytes", Size), ("sha256", digest));
                     Require(high.Expect("COMMITTED").Text("sha256") == digest, "inbound final receipt");
                     high.Send("TRANSFER_QUERY", batch, id);
@@ -316,15 +477,22 @@ internal static class WindowsM3DirectTransfer
                     var outbound = high.Expect("OFFER");
                     string outgoingBatch = outbound.Text("batchId"), outgoingId = outbound.Text("transferId");
                     high.Send("ACCEPT", outgoingBatch, outgoingId, ("offset", 0));
-                    using (var data = high.Data(high.Expect("DATA_GRANT"), outgoingBatch, outgoingId))
+                    var regularGrant = high.Expect("DATA_GRANT");
+                    Require(transfers.Pause(outgoingId, true).Accepted, "pause only regular lane");
+                    using (var data = high.Data(regularGrant, outgoingBatch, outgoingId))
                     using (var sink = File.Create(Path.Combine(folder, "controlled-peer-received.bin")))
                     {
                         var buffer = new byte[TransferMessage.BlockSize];
                         var header = new byte[29];
                         var guid = TransferMessage.UuidBytes(outgoingId);
+                        Require(TransferMessage.ReadBlock(data, header, guid, 0, buffer, true) == -1, "regular pause heartbeat");
+                        high.CheckFastClipboard(transfers, outgoingId, "text/plain;charset=utf-8", new byte[] { 65, 66 });
+                        high.CheckFastClipboard(transfers, outgoingId, "image/png", bytes.Take(310000).ToArray());
+                        Require(transfers.Pause(outgoingId, false).Accepted, "resume regular lane");
                         while (sink.Length < Size)
                         {
-                            int count = TransferMessage.ReadBlock(data, header, guid, sink.Length, buffer);
+                            int count = TransferMessage.ReadBlock(data, header, guid, sink.Length, buffer, true);
+                            if (count < 0) continue;
                             Require(count > 0, "outbound complete");
                             sink.Write(buffer, 0, count);
                         }
@@ -475,12 +643,118 @@ internal static class WindowsM3DirectTransfer
             return message;
         }
 
+        // High-speed receivers can report several adaptive steps before a durable checkpoint.
+        internal void ExpectProgress(string batch, string id, long offset, long end)
+        {
+            while (offset < end)
+            {
+                var progress = Expect("PROGRESS");
+                var next = progress.Size("offset").Value;
+                Require(progress.Text("batchId") == batch && progress.Text("transferId") == id &&
+                    next > offset && next <= end, "monotone progress within the current transfer");
+                offset = next;
+            }
+        }
+
         internal void Send(string type, string batch, string id, params (string, object)[] fields) =>
             _stream.WriteFrame(TransferMessage.Frame(type, _binding, _epoch, _remote, batch, id, fields));
 
         internal void SendOffer(string batch, string id) => Send("OFFER", batch, id,
             ("itemIndex", 0), ("itemCount", 1), ("kind", "FILE"), ("displayName", "pb-direct-inbound.bin"),
             ("mimeType", "application/octet-stream"), ("seekable", true), ("totalBytes", Size), ("batchTotalBytes", Size));
+
+        internal void CheckFastClipboard(DesktopTransfer transfers, string regularId, string mime, byte[] bytes)
+        {
+            var digest = Hash(bytes, bytes.Length);
+            Require(transfers.Clipboard(mime, bytes.ToArray()).Accepted, "priority clipboard");
+            var offer = Expect("OFFER");
+            var batch = offer.Text("batchId");
+            var id = offer.Text("transferId");
+            Send("ACCEPT", batch, id, ("offset", 0));
+            using (var data = Data(Expect("DATA_GRANT"), batch, id))
+            {
+                var buffer = new byte[TransferMessage.BlockSize];
+                var header = new byte[29];
+                var guid = TransferMessage.UuidBytes(id);
+                for (int offset = 0; offset < bytes.Length;)
+                {
+                    int count = TransferMessage.ReadBlock(data, header, guid, offset, buffer);
+                    Require(count > 0 && buffer.Take(count).SequenceEqual(bytes.Skip(offset).Take(count)), "fast payload");
+                    offset += count;
+                }
+            }
+            var finish = Expect("FINISH");
+            Require(finish.Text("transferId") == id && finish.Text("sha256") == digest, "fast FINISH");
+            Send("COMMITTED", batch, id, ("sizeBytes", bytes.Length), ("sha256", digest));
+            Wait(() => transfers.Snapshot().Any(x => x.Id == id && x.Phase == TransferPhase.COMPLETED), "fast receipt");
+            Require(transfers.Snapshot().Any(x => x.Id == regularId && x.UserPaused), "regular pause preserved");
+            Console.WriteLine("LAN_PRIORITY_V1: {0} committed independently during regular pause.", mime);
+        }
+
+        internal void CheckFastInbound(DesktopTransfer transfers, string regularId, string folder)
+        {
+            // Leave the regular socket open at its durable prefix until fast COMMITTED.
+            var bytes = new byte[2 * 1024 * 1024 + 17];
+            new Random(77).NextBytes(bytes);
+            var batch = Guid.NewGuid().ToString("D");
+            var id = Guid.NewGuid().ToString("D");
+            var digest = Hash(bytes, bytes.Length);
+            Send("OFFER", batch, id, ("itemIndex", 0), ("itemCount", 1), ("kind", "FILE"),
+                ("displayName", "fast.bin"), ("mimeType", "application/octet-stream"), ("seekable", true),
+                ("totalBytes", bytes.Length), ("batchTotalBytes", bytes.Length));
+            Require(Expect("ACCEPT").Text("transferId") == id, "fast slot accepted");
+            using (var data = Data(Expect("DATA_GRANT"), batch, id))
+                WriteRange(data, id, bytes, 0, bytes.Length);
+            ExpectProgress(batch, id, 0, bytes.Length);
+            Send("FINISH", batch, id, ("sizeBytes", bytes.Length), ("sha256", digest));
+            var receipt = Expect("COMMITTED");
+            Require(receipt.Text("transferId") == id && receipt.Text("sha256") == digest &&
+                File.ReadAllBytes(Path.Combine(folder, "fast.bin")).SequenceEqual(bytes), "fast independent commit");
+            Require(transfers.Snapshot().Any(x => x.Id == regularId && x.Phase == TransferPhase.IN_PROGRESS &&
+                x.BytesTransferred == Prefix), "regular stream unaffected by fast commit");
+            Console.WriteLine("LAN_PRIORITY_V1: fast file committed while regular TLS stream remained open at verified prefix.");
+        }
+
+        internal void ExchangeClipboard(byte[] bytes, string digest, DesktopTransfer transfers)
+        {
+            const int block = 16384;
+            const string mime = "text/plain;charset=utf-8";
+            var batch = Guid.NewGuid().ToString("D");
+            var id = Guid.NewGuid().ToString("D");
+            Send("OFFER", batch, id, ("itemIndex", 0), ("itemCount", 1), ("kind", "CLIPBOARD"),
+                ("mimeType", mime), ("seekable", false), ("totalBytes", bytes.Length), ("batchTotalBytes", bytes.Length));
+            Require(Expect("ACCEPT").Size("offset") == 0, "no clipboard resume");
+            var header = new byte[29];
+            var guid = TransferMessage.UuidBytes(id);
+            for (int i = 0; i < bytes.Length; i += block)
+            {
+                int n = Math.Min(block, bytes.Length - i);
+                TransferMessage.SendBlock(_stream, header, guid, i, bytes.Skip(i).Take(n).ToArray(), n);
+                if ((i + n) % (2 * block) == 0 || i + n == bytes.Length)
+                    Require(Expect("PROGRESS").Size("offset") == i + n, "coalesced RFCOMM progress");
+            }
+            Send("FINISH", batch, id, ("sizeBytes", bytes.Length), ("sha256", digest));
+            Require(Expect("COMMITTED").Text("sha256") == digest, "incoming clipboard hash");
+
+            Require(transfers.Clipboard(mime, bytes.ToArray()).Accepted, "outgoing clipboard");
+            var offer = Expect("OFFER");
+            batch = offer.Text("batchId");
+            id = offer.Text("transferId");
+            guid = TransferMessage.UuidBytes(id);
+            Send("ACCEPT", batch, id, ("offset", 0), ("windowBlocks", 2));
+            var payload = new byte[block];
+            for (int offset = 0; offset < bytes.Length;)
+            {
+                int count = TransferMessage.ReadBlock(_stream, header, guid, offset, payload);
+                Require(count == Math.Min(block, bytes.Length - offset) &&
+                    payload.Take(count).SequenceEqual(bytes.Skip(offset).Take(count)), "pipeline bytes or block length");
+                offset += count;
+                if (offset % (2 * block) == 0 || offset == bytes.Length)
+                    Send("PROGRESS", batch, id, ("offset", offset), ("windowBlocks", 8));
+            }
+            Require(Expect("FINISH").Text("sha256") == digest, "outgoing clipboard hash");
+            Send("COMMITTED", batch, id, ("sizeBytes", bytes.Length), ("sha256", digest));
+        }
 
         internal byte[] ReceiveSmallFile(string batch, string id, int size, Action afterFirstBlock)
         {
@@ -501,13 +775,261 @@ internal static class WindowsM3DirectTransfer
             }
         }
 
+        internal void MeasureLatency(DesktopTransfer host, string folder, bool modern, bool concurrent)
+        {
+            var path = Path.Combine(folder, "synthetic-source.bin");
+            var bytes = new byte[16 * 1024 * 1024 + 17];
+            new Random(230).NextBytes(bytes);
+            File.WriteAllBytes(path, bytes);
+            var digest = Hash(bytes, bytes.Length);
+            using (var process = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                var cpu = process.TotalProcessorTime;
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                Require(host.Files(new[] { path }).Accepted, "benchmark source");
+                var offer = Expect("OFFER");
+                var prepared = elapsed.Elapsed.TotalMilliseconds;
+                var batch = offer.Text("batchId");
+                var id = offer.Text("transferId");
+                Send("ACCEPT", batch, id, ("offset", 0));
+                var clip = new byte[] { 65, 66 };
+                double latency = 0;
+                System.Diagnostics.Stopwatch wait;
+                using (var stream = Data(Expect("DATA_GRANT"), batch, id))
+                {
+                    var block = new byte[TransferMessage.BlockSize];
+                    var header = new byte[29];
+                    var uuid = TransferMessage.UuidBytes(id);
+                    int offset = ReadPayload(stream, header, uuid, bytes, block, 0);
+                    wait = System.Diagnostics.Stopwatch.StartNew();
+                    if (concurrent) Require(host.Clipboard("text/plain;charset=utf-8", clip.ToArray()).Accepted, "queued fast input");
+                    if (concurrent && modern) { CompleteClip(clip, modern); latency = wait.Elapsed.TotalMilliseconds; }
+                    while (offset < bytes.Length) offset += ReadPayload(stream, header, uuid, bytes, block, offset);
+                    if (modern) ExpectEnd(stream, uuid, offset);
+                }
+                Require(Expect("FINISH").Text("sha256") == digest, "benchmark digest");
+                Send("COMMITTED", batch, id, ("sizeBytes", bytes.Length), ("sha256", digest));
+                double total = elapsed.Elapsed.TotalMilliseconds;
+                if (concurrent && !modern) { CompleteClip(clip, modern); latency = wait.Elapsed.TotalMilliseconds; }
+                Wait(() => !host.HasPending(), "all benchmark receipts");
+                process.Refresh();
+                Console.WriteLine("concurrent={0} sourceToOfferMs={1:F2} largeBytes={2} largeMs={3:F2} clipToCommitMs={4:F2} cpuMs={5:F0} peakWorkingSet={6}",
+                    concurrent, prepared, bytes.Length, total, latency, (process.TotalProcessorTime - cpu).TotalMilliseconds, process.PeakWorkingSet64);
+            }
+        }
+
+        private static int ReadPayload(Stream stream, byte[] header, byte[] uuid, byte[] expected, byte[] block, int offset)
+        {
+            int n = 0;
+            while (n < header.Length)
+            {
+                int count = stream.Read(header, n, header.Length - n);
+                if (count <= 0) throw new EndOfStreamException();
+                n += count;
+            }
+            var declared = IPAddress.NetworkToHostOrder(BitConverter.ToInt32(header, 0)) - 25;
+            Require(declared > 0 && declared <= block.Length && header[4] == 2 &&
+                header.Skip(5).Take(16).SequenceEqual(uuid) &&
+                IPAddress.NetworkToHostOrder(BitConverter.ToInt64(header, 21)) == offset, "data frame");
+            n = 0;
+            while (n < declared)
+            {
+                int count = stream.Read(block, n, declared - n);
+                if (count <= 0) throw new EndOfStreamException();
+                n += count;
+            }
+            for (int i = 0; i < declared; i++) if (expected[i + offset] != block[i]) throw new InvalidDataException();
+            return declared;
+        }
+
+        private static void ExpectEnd(Stream stream, byte[] uuid, long offset)
+        {
+            var end = new byte[29];
+            TransferMessage.WriteBlockHeader(end, uuid, offset, 0);
+            end[4] = 4;
+            foreach (var b in end) Require(stream.ReadByte() == b, "explicit end");
+        }
+
+        private void CompleteClip(byte[] bytes, bool modern)
+        {
+            var offer = Expect("OFFER");
+            var batch = offer.Text("batchId");
+            var id = offer.Text("transferId");
+            Send("ACCEPT", batch, id, ("offset", 0));
+            using (var stream = Data(Expect("DATA_GRANT"), batch, id))
+            {
+                var guid = TransferMessage.UuidBytes(id);
+                Require(ReadPayload(stream, new byte[29], guid, bytes, new byte[bytes.Length], 0) == bytes.Length, "fast bytes");
+                if (modern) ExpectEnd(stream, guid, bytes.Length);
+            }
+            var digest = Hash(bytes, bytes.Length);
+            Require(Expect("FINISH").Text("sha256") == digest, "fast benchmark digest");
+            Send("COMMITTED", batch, id, ("sizeBytes", bytes.Length), ("sha256", digest));
+        }
+
+        private void CancelIncoming(string batch, string id)
+        {
+            Send("CANCEL", batch, id, ("body", new { code = "CANCELED", retryable = false }));
+            var status = Expect("TRANSFER_STATUS");
+            Require(status.Text("transferId") == id && status.Text("status") == "CANCELED", "cancel receipt");
+        }
+
+        private void RejectOpen(TransferMessage grant, string batch, string id)
+        {
+            using (var data = TryTls(_address, (int)grant.Size("port").Value, _certificate, _pin)
+                ?? throw new AuthenticationException("negative fixture TLS"))
+            {
+                data.WriteFrame(TransferMessage.Frame("DATA_OPEN", _binding, _epoch, _remote, batch, id, ("token", grant.Text("token"))));
+                try { Require(data.ReadByte() < 0, "invalid OPEN received a response"); }
+                catch (IOException ex) when (ex.InnerException is SocketException error &&
+                    (error.SocketErrorCode == SocketError.ConnectionReset || error.SocketErrorCode == SocketError.ConnectionAborted)) { }
+            }
+        }
+
+        internal void CheckConcurrentCancel(DesktopTransfer host, string folder, bool cancelFast)
+        {
+            var large = Guid.NewGuid().ToString("D");
+            var fast = Guid.NewGuid().ToString("D");
+            var payload = new byte[cancelFast ? Size : 131072];
+            new Random(2026).NextBytes(payload);
+            TransferMessage regular = null, quick = null;
+            foreach (string key in new[] { large, fast })
+            {
+                int size = key == large ? Size : 131072;
+                Send("OFFER", key, key, ("itemIndex", 0), ("itemCount", 1), ("kind", "FILE"),
+                    ("displayName", key + ".bin"), ("mimeType", "application/octet-stream"), ("seekable", true),
+                    ("totalBytes", size), ("batchTotalBytes", size));
+                Require(Expect("ACCEPT").Text("transferId") == key, "parallel acceptance");
+                var grant = Expect("DATA_GRANT");
+                RejectOpen(grant, Guid.NewGuid().ToString("D"), key);
+                RejectOpen(grant, key, Guid.NewGuid().ToString("D"));
+                if (key == large) regular = grant;
+                else quick = grant;
+            }
+            using (var normal = Data(regular, large, large))
+            using (var priority = Data(quick, fast, fast))
+            {
+                RejectOpen(regular, large, large);
+                if (cancelFast) ExerciseDuplex(host, folder);
+                var canceled = cancelFast ? fast : large;
+                var survivor = cancelFast ? large : fast;
+                var stream = cancelFast ? normal : priority;
+                CancelIncoming(canceled, canceled);
+                WriteRange(stream, survivor, payload, 0, payload.Length);
+                var end = new byte[29];
+                TransferMessage.WriteBlockHeader(end, TransferMessage.UuidBytes(survivor), payload.Length, 0);
+                end[4] = 4;
+                stream.WriteFrame(end);
+                ExpectProgress(survivor, survivor, 0, payload.Length);
+                var digest = Hash(payload, payload.Length);
+                Send("FINISH", survivor, survivor, ("sizeBytes", payload.Length), ("sha256", digest));
+                var receipt = Expect("COMMITTED");
+                Require(receipt.Text("transferId") == survivor && receipt.Text("sha256") == digest &&
+                    File.ReadAllBytes(Path.Combine(folder, survivor + ".bin")).SequenceEqual(payload), "surviving lane");
+                Require(host.Snapshot().Any(x => x.Id == canceled && x.Phase == TransferPhase.CANCELED) &&
+                    !File.Exists(Path.Combine(folder, canceled + ".bin")), "canceled file unpublished");
+            }
+        }
+
+        // Two authorized uploads are still open. Send in the other direction on both
+        // lanes, advancing the regular stream between the short clipboard transfers.
+        private void ExerciseDuplex(DesktopTransfer host, string folder)
+        {
+            var source = new byte[16 * 1024 * 1024 + 17];
+            new Random(230).NextBytes(source);
+            var path = Path.Combine(folder, "duplex-source.bin");
+            File.WriteAllBytes(path, source);
+            Require(host.Files(new[] { path }).Accepted, "duplex source");
+            var offer = Expect("OFFER");
+            var batch = offer.Text("batchId");
+            var id = offer.Text("transferId");
+            Send("ACCEPT", batch, id, ("offset", 0));
+            using (var stream = Data(Expect("DATA_GRANT"), batch, id))
+            {
+                var block = new byte[TransferMessage.BlockSize];
+                var header = new byte[29];
+                var uuid = TransferMessage.UuidBytes(id);
+                int offset = 0;
+                for (int i = 0; i < 12; i++)
+                {
+                    offset += ReadPayload(stream, header, uuid, source, block, offset);
+                    var clip = new byte[] { 65, (byte)(65 + i) };
+                    Require(host.Clipboard("text/plain;charset=utf-8", clip.ToArray()).Accepted, "duplex fast");
+                    CompleteClip(clip, true);
+                }
+                while (offset < source.Length) offset += ReadPayload(stream, header, uuid, source, block, offset);
+                ExpectEnd(stream, uuid, offset);
+            }
+            var digest = Hash(source, source.Length);
+            Require(Expect("FINISH").Text("sha256") == digest, "duplex digest");
+            Send("COMMITTED", batch, id, ("sizeBytes", source.Length), ("sha256", digest));
+            Wait(() => host.Snapshot().Any(x => x.Id == id && x.Phase == TransferPhase.COMPLETED), "duplex receipt");
+            Console.WriteLine("Four authorized streams, 12 priority commits interleaved with regular forward progress.");
+        }
+
+        internal int SendBatch(int count, bool reuse, bool mixed = false, byte[] jpeg = null, bool cancelMiddle = false)
+        {
+            string batch = Guid.NewGuid().ToString("D");
+            int handshakes = 0;
+            Stream data = null;
+            var tokens = new System.Collections.Generic.HashSet<string>();
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    string id = Guid.NewGuid().ToString("D");
+                    var bytes = jpeg ?? new byte[mixed && i == 0 ? 0 : 65536 + i];
+                    if (jpeg == null) new Random(i).NextBytes(bytes);
+                    string digest = Hash(bytes, bytes.Length);
+                    Send("OFFER", batch, id, ("itemIndex", i), ("itemCount", count), ("kind", "FILE"),
+                        ("displayName", id + (jpeg == null ? ".bin" : ".jpg")),
+                        ("mimeType", jpeg == null ? "application/octet-stream" : "image/jpeg"), ("seekable", true),
+                        ("totalBytes", mixed && i == 1 ? (object)null : bytes.Length),
+                        ("batchTotalBytes", mixed ? (object)null : jpeg != null ? count * jpeg.Length : count * 65536 + count * (count - 1) / 2));
+                    Require(Expect("ACCEPT").Text("transferId") == id, "item acceptance");
+                    var grant = Expect("DATA_GRANT");
+                    Require(tokens.Add(grant.Text("token")), "fresh grant");
+                    if (cancelMiddle && i == 1)
+                    {
+                        CancelIncoming(batch, id);
+                        RejectOpen(grant, batch, id);
+                        continue;
+                    }
+                    if (data == null) { data = Data(grant, batch, id); handshakes++; }
+                    else Authorize(data, grant, batch, id);
+                    WriteRange(data, id, bytes, 0, bytes.Length);
+                    if (reuse)
+                    {
+                        var end = new byte[29];
+                        TransferMessage.WriteBlockHeader(end, TransferMessage.UuidBytes(id), bytes.Length, 0);
+                        end[4] = 4;
+                        data.WriteFrame(end);
+                    }
+                    else { data.Dispose(); data = null; }
+                    if (bytes.Length == 0) Require(Expect("PROGRESS").Size("offset") == 0, "zero boundary");
+                    else ExpectProgress(batch, id, 0, bytes.Length);
+                    Send("FINISH", batch, id, ("sizeBytes", bytes.Length), ("sha256", digest));
+                    var receipt = Expect("COMMITTED");
+                    Require(receipt.Text("transferId") == id && receipt.Text("sha256") == digest, "individual receipt");
+                }
+                return handshakes;
+            }
+            finally { data?.Dispose(); }
+        }
+
         internal Stream Data(TransferMessage grant, string batch, string id)
         {
             var data = TryTls(_address, (int)grant.Size("port").Value, _certificate, _pin) ?? throw new AuthenticationException("fixture DATA_OPEN TLS");
+            Authorize(data, grant, batch, id);
+            return data;
+        }
+
+        private void Authorize(Stream data, TransferMessage grant, string batch, string id)
+        {
             data.WriteFrame(TransferMessage.Frame("DATA_OPEN", _binding, _epoch, _remote, batch, id, ("token", grant.Text("token"))));
             var response = TransferMessage.Read(LanControlFrame.Read(data) ?? throw new EndOfStreamException("DATA_OPEN_OK"));
-            Require(response.Text("type") == "DATA_OPEN_OK", "data authorization");
-            return data;
+            Require(response.Text("type") == "DATA_OPEN_OK" && response.Text("transferId") == id &&
+                response.Text("batchId") == batch, "data authorization");
         }
 
         public void Dispose() => _stream.Dispose();

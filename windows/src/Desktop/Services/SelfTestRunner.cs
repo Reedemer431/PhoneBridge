@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Windows.Input;
 using System.Windows.Interop;
 #if PHONEBRIDGE_INTEROP
+using System.Collections.Concurrent;
+using System.Threading;
 using PhoneBridge.Interop;
 #endif
 using PhoneBridge.Desktop.Contracts;
@@ -435,6 +438,89 @@ namespace PhoneBridge.Desktop.Services
                 Publish();
             }
 
+            public void PushCustomHistory(string receivedAt, string appName, string summary, string detailText)
+            {
+                List<HistorySummaryItem> cloned = CloneHistory(_snap.Windows.HistorySummaries);
+                if (cloned.Count >= UiProtocolConstants.MaxHistoryItems)
+                {
+                    cloned.RemoveAt(cloned.Count - 1);
+                }
+                cloned.Insert(0, new HistorySummaryItem
+                {
+                    ReceivedAt = receivedAt,
+                    AppName = appName,
+                    RedactedSummary = summary,
+                    DetailText = detailText
+                });
+                _snap.Windows.HistorySummaries = cloned;
+                Publish();
+            }
+
+            public void AdvanceTransferProgressWithClonedHistory(string transferId, long bytesTransferred, long totalBytes)
+            {
+                TransferState existing = _snap.Transfers.FirstOrDefault(t => string.Equals(t.Id, transferId, StringComparison.Ordinal));
+                if (existing == null)
+                {
+                    _snap.Transfers.Insert(0, new TransferState
+                    {
+                        Id = transferId,
+                        OperationId = "op-" + transferId,
+                        DisplayName = "demo-transfer.bin",
+                        IsClipboard = false,
+                        Direction = TransferDirection.OUTBOUND,
+                        BytesTransferred = bytesTransferred,
+                        TotalBytes = totalBytes,
+                        Phase = TransferPhase.IN_PROGRESS,
+                        CanCancel = true,
+                        Reason = UiErrorCode.NONE
+                    });
+                }
+                else
+                {
+                    existing.BytesTransferred = bytesTransferred;
+                    existing.TotalBytes = totalBytes;
+                    existing.Phase = bytesTransferred >= totalBytes ? TransferPhase.COMPLETED : TransferPhase.IN_PROGRESS;
+                    existing.CanCancel = existing.Phase == TransferPhase.IN_PROGRESS;
+                }
+                _snap.Windows.HistorySummaries = CloneHistory(_snap.Windows.HistorySummaries);
+                Publish();
+            }
+
+            public void UpdateAllHistoryDetails(Func<HistorySummaryItem, string> detailSelector)
+            {
+                List<HistorySummaryItem> updated = new List<HistorySummaryItem>(_snap.Windows.HistorySummaries.Count);
+                foreach (HistorySummaryItem item in _snap.Windows.HistorySummaries)
+                {
+                    updated.Add(new HistorySummaryItem
+                    {
+                        ReceivedAt = item.ReceivedAt,
+                        AppName = item.AppName,
+                        Sender = item.Sender,
+                        RedactedSummary = item.RedactedSummary,
+                        DetailText = detailSelector(item)
+                    });
+                }
+                _snap.Windows.HistorySummaries = updated;
+                Publish();
+            }
+
+            private static List<HistorySummaryItem> CloneHistory(IList<HistorySummaryItem> source)
+            {
+                List<HistorySummaryItem> copy = new List<HistorySummaryItem>(source.Count);
+                foreach (HistorySummaryItem item in source)
+                {
+                    copy.Add(new HistorySummaryItem
+                    {
+                        ReceivedAt = item.ReceivedAt,
+                        AppName = item.AppName,
+                        Sender = item.Sender,
+                        RedactedSummary = item.RedactedSummary,
+                        DetailText = item.DetailText
+                    });
+                }
+                return copy;
+            }
+
             private void Publish()
             {
                 _snap.Revision += 1;
@@ -465,6 +551,50 @@ namespace PhoneBridge.Desktop.Services
             int dismissCount = 0;
             vm.NotificationCardRequested += delegate(object s, NotificationCardModel c) { receivedCards.Add(c); };
             vm.DismissAllCardsRequested += delegate { dismissCount += 1; };
+
+            RunCheck("手动检查更新：离线版本、平台资产、限流与白名单", delegate
+            {
+                Assert(UpdateChecker.Compare("2.2.1", "2.2.1.0") == 0 &&
+                    UpdateChecker.Compare("2.2.2", "2.2.1.0") > 0 &&
+                    UpdateChecker.Compare("2.10", "2.9.99") > 0 &&
+                    UpdateChecker.Compare("2.2.1.1", "2.2.1") > 0, "Version comparison");
+                const string root = UpdateChecker.Releases;
+                const string page = root + "/tag/v2.2.2";
+                const string link = root + "/download/v2.2.2/PhoneBridge-2.2.2.0-win-x64.zip";
+                Func<int, string, UpdateChecker.Release> query = (code, body) =>
+                    UpdateChecker.Query(url => System.Threading.Tasks.Task.FromResult(
+                        new UpdateChecker.Response(code, body))).GetAwaiter().GetResult();
+                var result = query(200, "{\"tag_name\":\"v2.3\",\"body\":\"日志\",\"assets\":[" +
+                    "{\"name\":\"PhoneBridge-2.3-android.apk\"}," +
+                    "{\"name\":\"PhoneBridge-2.2.2.0-win-x64.zip\",\"size\":123,\"browser_download_url\":\"" + link + "\"}]}");
+                Assert(result.Version == "2.2.2.0" && result.Bytes == 123 && result.Download == link &&
+                    result.Notes == "日志", "Windows asset");
+                Assert(query(200, "{\"tag_name\":\"V2.3\"}").Version == "2.3", "Tag fallback");
+                foreach (var flag in new[] { "draft", "prerelease" })
+                {
+                    bool rejected = false;
+                    try { query(200, "{\"tag_name\":\"v2.3\",\"" + flag + "\":true}"); }
+                    catch (InvalidDataException) { rejected = true; }
+                    Assert(rejected, flag);
+                }
+                foreach (var code in new[] { 403, 429 })
+                {
+                    int calls = 0;
+                    var limited = UpdateChecker.Query(url =>
+                    {
+                        Assert(url == (calls++ == 0 ? UpdateChecker.Api : root + "/latest"), "Unexpected URL");
+                        return System.Threading.Tasks.Task.FromResult(calls == 1 ?
+                            new UpdateChecker.Response(code, "") : new UpdateChecker.Response(302, page));
+                    }).GetAwaiter().GetResult();
+                    Assert(calls == 2 && limited.Page == page && limited.Version == "2.2.2" &&
+                        limited.Download == null, "Rate limit");
+                }
+                foreach (var bad in new[] { "file:///x", link.Replace("https:", "http:"),
+                    "https://github.com@evil.org/x", root + "evil", root + "/download/../x",
+                    root + "/download/%2e%2e/x", link + "\" calc", "https://objects.githubusercontent.com.evil.org/x" })
+                    Assert(!UpdateChecker.Allowed(bad, true) && !UpdateChecker.Allowed(bad, false), bad);
+                Assert(UpdateChecker.Allowed("https://objects.githubusercontent.com/object?sig=abc", true), "CDN");
+            }, lines, ref passed, ref failed);
 
             RunCheck("1. 扫码/手输配对、错码计数与窗口结束清除敏感字段", delegate
             {
@@ -1481,10 +1611,688 @@ namespace PhoneBridge.Desktop.Services
                 finally { root.Delete(true); }
             }, lines, ref passed, ref failed);
 #endif
+            RunCheck("35. 传输进度高频刷新下最近通知不闪烁、增量同步与二次防重播保护", delegate
+            {
+                FakeConnectedLiveGateway historyGw = new FakeConnectedLiveGateway(new FakeClipboardHost());
+                MainViewModel historyVm = new MainViewModel(sim, historyGw, true);
+                var recentRef = historyVm.RecentHistory;
+                Assert(recentRef != null && recentRef.Count == 0, "Expected initialized empty RecentHistory");
+
+                for (int i = 1; i <= 4; i++)
+                {
+                    historyGw.PushCustomHistory(
+                        "2026-12-15T22:00:0" + i + "+08:00",
+                        "应用" + i,
+                        "摘要" + i,
+                        "详情" + i);
+                }
+                Assert(ReferenceEquals(historyVm.RecentHistory, recentRef), "RecentHistory instance must remain constant");
+                Assert(historyVm.HistoryItems.Count == 4 && historyVm.RecentHistory.Count == 3,
+                    "Expected 4 history items and 3 recent items");
+                Assert(historyVm.RecentHistory[0].AppName == "应用4"
+                    && historyVm.RecentHistory[1].AppName == "应用3"
+                    && historyVm.RecentHistory[2].AppName == "应用2",
+                    "RecentHistory must mirror newest 3 items");
+
+                HistorySummaryItem old0 = historyVm.RecentHistory[0];
+                HistorySummaryItem old1 = historyVm.RecentHistory[1];
+                HistorySummaryItem old2 = historyVm.RecentHistory[2];
+
+                int recentChanges = 0;
+                int historyChanges = 0;
+                List<NotifyCollectionChangedAction> recentActions = new List<NotifyCollectionChangedAction>();
+                historyVm.RecentHistory.CollectionChanged += delegate(object s, NotifyCollectionChangedEventArgs e)
+                {
+                    recentChanges += 1;
+                    recentActions.Add(e.Action);
+                };
+                historyVm.HistoryItems.CollectionChanged += delegate
+                {
+                    historyChanges += 1;
+                };
+
+                // High-frequency transfer progress ticks with cloned history lists must cause zero CollectionChanged
+                for (int tick = 1; tick <= 10; tick++)
+                {
+                    historyGw.AdvanceTransferProgressWithClonedHistory("tx-flicker", tick * 1048576L, 12L * 1048576L);
+                }
+                Assert(ReferenceEquals(historyVm.RecentHistory, recentRef), "RecentHistory reference changed during transfer");
+                Assert(recentChanges == 0 && historyChanges == 0,
+                    "Transfer progress ticks must produce zero CollectionChanged on RecentHistory/HistoryItems");
+                Assert(ReferenceEquals(historyVm.RecentHistory[0], old0)
+                    && ReferenceEquals(historyVm.RecentHistory[1], old1)
+                    && ReferenceEquals(historyVm.RecentHistory[2], old2),
+                    "Existing recent items must keep object identity across transfer ticks");
+
+                // New notification prepends incrementally and preserves surviving item references
+                recentActions.Clear();
+                historyGw.PushCustomHistory("2026-12-15T22:00:05+08:00", "应用5", "摘要5", "详情5");
+                Assert(ReferenceEquals(historyVm.RecentHistory, recentRef), "RecentHistory reference changed on new item");
+                Assert(historyVm.HistoryItems.Count == 5 && historyVm.RecentHistory.Count == 3,
+                    "RecentHistory must stay capped at 3 on growth");
+                Assert(historyVm.RecentHistory[0].AppName == "应用5"
+                    && ReferenceEquals(historyVm.RecentHistory[1], old0)
+                    && ReferenceEquals(historyVm.RecentHistory[2], old1),
+                    "New notification must prepend at 0 while preserving existing item references at 1..2");
+                Assert(!recentActions.Contains(NotifyCollectionChangedAction.Reset),
+                    "Head prepend must not trigger Reset on RecentHistory");
+
+                // Ring-buffer cap (40 -> 40 shift) updates incrementally without Reset
+                for (int i = 6; i <= UiProtocolConstants.MaxHistoryItems; i++)
+                {
+                    historyGw.PushCustomHistory(
+                        string.Format("2026-12-15T22:01:{0:D2}+08:00", i),
+                        "应用" + i,
+                        "摘要" + i,
+                        "详情" + i);
+                }
+                HistorySummaryItem cap0 = historyVm.RecentHistory[0];
+                HistorySummaryItem cap1 = historyVm.RecentHistory[1];
+                recentActions.Clear();
+                historyGw.PushCustomHistory("2026-12-15T22:02:01+08:00", "应用41", "摘要41", "详情41");
+                Assert(historyVm.HistoryItems.Count == UiProtocolConstants.MaxHistoryItems && historyVm.RecentHistory.Count == 3,
+                    "Ring-buffer shift must keep 40 history items and 3 recent items");
+                Assert(historyVm.RecentHistory[0].AppName == "应用41"
+                    && ReferenceEquals(historyVm.RecentHistory[1], cap0)
+                    && ReferenceEquals(historyVm.RecentHistory[2], cap1),
+                    "Ring-buffer shift must preserve surviving item references at 1..2");
+                Assert(!recentActions.Contains(NotifyCollectionChangedAction.Reset),
+                    "Ring-buffer shift must not trigger Reset on RecentHistory");
+
+                // Toggling detailed history replaces changed items in-place rather than clearing
+                recentActions.Clear();
+                historyGw.UpdateAllHistoryDetails(item => null);
+                Assert(historyVm.RecentHistory.Count == 3 && historyVm.RecentHistory.All(item => item.DetailText == null),
+                    "Disabling detailed history must clear DetailText across RecentHistory");
+                Assert(recentActions.Count == 3 && recentActions.All(a => a == NotifyCollectionChangedAction.Replace),
+                    "Toggling detailed history must replace changed items in-place without Reset");
+
+                recentActions.Clear();
+                historyGw.UpdateAllHistoryDetails(item => "展开:" + item.AppName);
+                Assert(historyVm.RecentHistory.Count == 3
+                    && historyVm.RecentHistory[0].DetailText == "展开:应用41"
+                    && historyVm.RecentHistory[1].DetailText == "展开:应用40"
+                    && historyVm.RecentHistory[2].DetailText == "展开:应用39",
+                    "Enabling detailed history must restore DetailText across RecentHistory");
+                Assert(recentActions.Count == 3 && recentActions.All(a => a == NotifyCollectionChangedAction.Replace),
+                    "Re-enabling detailed history must replace in-place without Reset");
+
+                // Clearing history empties both collections and keeps stable empty state on subsequent ticks
+                historyGw.ClearVolatileMemory();
+                Assert(ReferenceEquals(historyVm.RecentHistory, recentRef), "RecentHistory reference changed on clear");
+                Assert(historyVm.HistoryItems.Count == 0 && historyVm.RecentHistory.Count == 0,
+                    "ClearVolatileMemory must empty both HistoryItems and RecentHistory");
+                recentChanges = 0;
+                historyChanges = 0;
+                historyGw.AdvanceTransferProgressWithClonedHistory("tx-flicker", 12L * 1048576L, 12L * 1048576L);
+                Assert(recentChanges == 0 && historyChanges == 0,
+                    "Empty history must remain quiet during subsequent transfer ticks");
+
+                // Secondary anti-flicker guard in AnimatedListItem: repeated Loaded with same DataContext skips Opacity=0 reset
+                var container = new System.Windows.Controls.Border();
+                var sampleItem = new HistorySummaryItem { ReceivedAt = "2026-12-15T22:03:00+08:00", AppName = "短信", RedactedSummary = "验证码 ••••" };
+                container.DataContext = sampleItem;
+                Controls.AnimatedListItem.SetAnimateEntry(container, true);
+                container.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.FrameworkElement.LoadedEvent));
+                container.BeginAnimation(System.Windows.UIElement.OpacityProperty, null);
+                container.Opacity = 1.0;
+                container.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.FrameworkElement.LoadedEvent));
+                Assert(container.Opacity == 1.0, "Repeated Loaded with identical DataContext must not reset Opacity to 0");
+                Controls.AnimatedListItem.SetAnimateEntry(container, false);
+            }, lines, ref passed, ref failed);
+
+#if PHONEBRIDGE_INTEROP
+            RunCheck("36. 文件与剪贴板优先高速通道，微批直发蓝牙，超限整批零 OFFER",
+                () => InTransferDirectory(CheckTransferRoutes), lines, ref passed, ref failed);
+            RunCheck("37. 256 KiB 自动唤醒直连，6.5 秒超时后蓝牙 16 KiB × 8 滑窗传完并核验 SHA-256",
+                () => InTransferDirectory(dir => CheckBluetoothTransfer(dir, true, false)), lines, ref passed, ref failed);
+            RunCheck("38. 直连失败立即回退，播音时窗口收紧到两块，尾块合并确认，老版本逐块确认",
+                () => InTransferDirectory(dir => {
+                    CheckBluetoothTransfer(dir, true, true);
+                    CheckBluetoothTransfer(dir, false, false);
+                    CheckPeerCredit(dir);
+                }), lines, ref passed, ref failed);
+            RunCheck("39. RFCOMM 写器逐块优先发送控制帧，取消立即撤回未发块",
+                () => InTransferDirectory(CheckBluetoothCancellation), lines, ref passed, ref failed);
+            RunCheck("40. 取消排队条目，直连等待期重算未发批次，断开局域网后保持原批声明",
+                () => InTransferDirectory(CheckBatchCancellation), lines, ref passed, ref failed);
+            RunCheck("41. 高速双通道按整批准入、快速任务独立取消与旧端串行",
+                () => InTransferDirectory(CheckPriority), lines, ref passed, ref failed);
+            RunCheck("42. 直连 READY 300s 防误杀、绑定确定性凭据轮换、微批零邀请及 0s/5s/30s 冷却分级",
+                () => InTransferDirectory(CheckDirectStabilityAndCredentials), lines, ref passed, ref failed);
+            RunCheck("43. 微批和取消选择时静默预热先失败，下一批仍能立即请求直连",
+                () => InTransferDirectory(CheckSilentFailure), lines, ref passed, ref failed);
+#endif
             lines.Add(string.Format("SUMMARY: passed={0}, failed={1}", passed, failed));
             report = string.Join(Environment.NewLine, lines.ToArray());
             return failed == 0 ? 0 : 1;
         }
+
+#if PHONEBRIDGE_INTEROP
+        private const int TurboThreshold = 256 * 1024;
+        private const int BluetoothLimit = 5 * 1024 * 1024;
+        private const string TestPhone = "11b195cc-ca7d-41c4-8ac3-be80285a534a";
+        private const string TestPc = "d59a7e5d-2381-47a4-856e-41d655ea05fe";
+
+        private static void InTransferDirectory(Action<string> test)
+        {
+            var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            try { test(root.FullName); }
+            finally { root.Delete(true); }
+        }
+
+        private static DesktopTransfer NewTransfer(string root) => new DesktopTransfer("test", 0, () => root,
+            (mime, data) => UiErrorCode.NONE, () => { }, (id, result) => { }, item => { });
+
+        private static WireHeader BluetoothHello(bool pipeline = true, bool reverse = false) => new WireHeader {
+            SenderEpoch = reverse ? TestPc : TestPhone, ReceiverEpoch = reverse ? TestPhone : TestPc,
+            Capabilities = pipeline
+                ? new[] { "NOTIFICATION_ACK", "RFCOMM_SMALL_TRANSFER", "WIFI_DIRECT_BOOTSTRAP", "RFCOMM_PIPELINE_V1" }
+                : new[] { "NOTIFICATION_ACK", "RFCOMM_SMALL_TRANSFER" }
+        };
+
+        private static void CheckPriority(string root)
+        {
+            var big = Path.Combine(root, "big.bin");
+            using (var stream = File.Create(big)) stream.SetLength(BluetoothLimit + 1);
+            var photo = Path.Combine(root, "photo.png");
+            using (var stream = File.Create(photo)) stream.SetLength(2 * 1024 * 1024);
+            Assert(DesktopTransfer.Priority(false, null) == 3 &&
+                DesktopTransfer.Priority(false, BluetoothLimit) == 2 &&
+                DesktopTransfer.Priority(false, TurboThreshold - 1) == 1 &&
+                DesktopTransfer.Priority(true, BluetoothLimit + 1) == 1, "Wrong admission rank");
+            foreach (bool priority in new[] { false, true })
+            using (var host = NewTransfer(root))
+            {
+                var offers = new List<TransferMessage>();
+                host.Ready(1, new WireHeader { SenderEpoch = TestPhone, ReceiverEpoch = TestPc,
+                    Capabilities = priority ? new[] { "LAN_TRANSFER", "LAN_PRIORITY_V1" } : new[] { "LAN_TRANSFER" }
+                }, frame => {
+                    var msg = TransferMessage.Read(frame);
+                    if (msg.Text("type") == "OFFER") offers.Add(msg);
+                    return 0;
+                }, () => { });
+                var regular = host.Files(new[] { big });
+                host.Files(new[] { big });
+                var fast = host.Files(new[] { photo });
+                host.Files(new[] { photo });
+                var clip = host.Clipboard("text/plain;charset=utf-8", new byte[] { 65 });
+                Assert(offers.Count == (priority ? 2 : 1), "Concurrent lane count or legacy fallback");
+                if (!priority) continue;
+                var first = offers[1].Text("transferId");
+                Assert(offers[1].Text("batchId") == fast.OperationId, "Second large file took fast slot");
+                host.Cancel(first);
+                host.Receive(1, TransferMessage.Frame("TRANSFER_STATUS", "test", TestPhone, TestPc,
+                    fast.OperationId, first, ("status", "CANCELED")));
+                Assert(offers.Count == 3 && offers[2].Text("batchId") == clip.OperationId,
+                    "Queued P1 must precede P2 after cancellation");
+                Assert(host.Snapshot().Single(x => x.OperationId == regular.OperationId).Phase == TransferPhase.IN_PROGRESS,
+                    "Fast cancellation interrupted regular lane");
+            }
+        }
+
+        private static void CheckTransferRoutes(string root)
+        {
+            var file = Path.Combine(root, "exact.bin");
+            using (var stream = File.Create(file)) stream.SetLength(BluetoothLimit);
+            var extra = Path.Combine(root, "extra.bin");
+            File.WriteAllBytes(extra, new byte[] { 1 });
+            var lan = new WireHeader { SenderEpoch = TestPhone, ReceiverEpoch = TestPc, Capabilities = new[] { "LAN_TRANSFER" } };
+            foreach (bool direct in new[] { false, true })
+            foreach (bool clipboard in new[] { false, true })
+            using (var host = NewTransfer(root))
+            {
+                int slow = 0, fast = 0, requests = 0;
+                host.TurboBatch = id => requests++;
+                host.Ready(2, BluetoothHello(), frame => { slow++; return 0; }, () => { }, frame => false);
+                host.Ready(1, lan, frame => { if (TransferMessage.Read(frame).Text("type") == "OFFER") fast++; return 0; },
+                    () => { }, port: direct ? 1234 : (int?)null);
+                var sent = clipboard ? host.Clipboard("text/plain;charset=utf-8", new byte[] { 65 }) : host.Files(new[] { file });
+                Assert(sent.Accepted && requests == 0 && slow == 0 && fast == 1 &&
+                    host.Snapshot().Single().TransportLabel == (direct ? "无线直连" : "局域网"), "Wrong high-speed route");
+            }
+            using (var host = NewTransfer(root))
+            {
+                int large = 0, turbo = 0, offers = 0;
+                host.LargeBatch = () => large++;
+                host.TurboBatch = id => turbo++;
+                host.Ready(2, BluetoothHello(), frame => { offers++; return 0; }, () => { }, frame => false);
+                Assert(host.Files(new[] { file, extra }).Accepted && large == 1 && turbo == 0 && offers == 0 &&
+                    host.Snapshot().All(item => item.Phase == TransferPhase.PAUSED_BLUETOOTH_ONLY &&
+                    item.Reason == UiErrorCode.LAN_REQUIRED), "Oversized batch split or downgraded");
+                Assert(host.Clipboard("image/png", new byte[TurboThreshold - 1]).Accepted &&
+                    offers == 1 && turbo == 0 && large == 1, "Micro batch blocked by an oversized batch");
+            }
+            using (var host = NewTransfer(root))
+            {
+                long request = 0;
+                int slow = 0, fast = 0;
+                host.TurboBatch = id => request = id;
+                host.Ready(2, BluetoothHello(), frame => { slow++; return 0; }, () => { }, frame => false);
+                Assert(host.Files(new[] { file }).Accepted && request == 2 && slow == 0, "5 MiB should request Direct");
+                host.FallBack(3);
+                Assert(host.WaitingForTurbo(2), "Stale failure ended another path's wait");
+                host.Ready(1, lan, frame => { fast++; return 0; }, () => { }, port: 1234);
+                host.FallBack(2);
+                Assert(fast == 1 && slow == 0 && !host.WaitingForTurbo(2) &&
+                    host.Snapshot().Single().TransportLabel == "无线直连", "Direct READY lost the race");
+            }
+        }
+
+        private static byte[] NextFrame(BlockingCollection<byte[]> frames, string type, int timeout = 3000)
+        {
+            Assert(frames.TryTake(out var frame, timeout), "Timed out waiting for " + type);
+            Assert(type == "DATA" ? frame[4] == 2 : frame[4] == 1 && TransferMessage.Read(frame).Text("type") == type,
+                "Unexpected frame while waiting for " + type);
+            return frame;
+        }
+
+        // Drive both host state machines in memory. Hold back the first window's
+        // PROGRESS frames to measure actual outstanding writes before granting credit.
+        private static void CheckBluetoothTransfer(string root, bool pipeline, bool audio)
+        {
+            int blockSize = pipeline ? 16384 : 8192;
+            int window = !pipeline ? 1 : audio ? 2 : 8;
+            int length = TurboThreshold + (audio ? 17 : 0);
+            var data = new byte[length];
+            new Random(42).NextBytes(data);
+            var file = Path.Combine(root, length + "-" + window + ".bin");
+            File.WriteAllBytes(file, data);
+            var digest = TransferMessage.Hash(new MemoryStream(data), length);
+            var inbox = Directory.CreateDirectory(Path.Combine(root, "received")).FullName;
+            using (var sent = new BlockingCollection<byte[]>())
+            using (var replies = new BlockingCollection<byte[]>())
+            using (var sender = NewTransfer(root))
+            using (var receiver = NewTransfer(inbox))
+            {
+                long request = 0;
+                sender.TurboBatch = id => request = id;
+                sender.AudioActive = () => audio;
+                sender.Ready(2, BluetoothHello(pipeline), frame => { sent.Add(frame.ToArray()); return 0; },
+                    () => { }, frame => { sent.Add(frame.ToArray()); return true; });
+                receiver.Ready(2, BluetoothHello(pipeline, true), frame => { replies.Add(frame.ToArray()); return 0; },
+                    () => { }, frame => false);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Assert(sender.Files(new[] { file }).Accepted && !sender.HasPaused(), "Eligible batch paused");
+                if (pipeline)
+                {
+                    Assert(request == 2 && sent.Count == 0 && sender.WaitingForTurbo(2), "Premature RFCOMM OFFER");
+                    if (audio) sender.FallBack(request);
+                }
+                else Assert(request == 0, "Legacy peer received a Direct request");
+                bool timeout = pipeline && !audio;
+                var offer = NextFrame(sent, "OFFER", timeout ? 11000 : 1000);
+                Assert(!timeout || clock.ElapsedMilliseconds >= 6400, "6.5 second wait expired early");
+                Assert(sender.Snapshot().Single().TransportLabel == "蓝牙", "Wrong fallback route");
+                receiver.Receive(2, offer);
+                sender.Receive(2, NextFrame(replies, "ACCEPT"));
+                int bytes = 0, confirmed = 0;
+                var held = new List<byte[]>();
+                while (bytes < length)
+                {
+                    var block = NextFrame(sent, "DATA");
+                    int count = Math.Min(blockSize, length - bytes);
+                    Assert(block.Length == TransferMessage.BlockHeaderSize + count, "Block size or tail mismatch");
+                    receiver.ReceiveSmallBlock(2, block);
+                    bytes += count;
+                    if (!pipeline || bytes - confirmed >= 32768 || bytes == length)
+                    {
+                        var progress = NextFrame(replies, "PROGRESS");
+                        Assert(TransferMessage.Read(progress).Size("offset") == bytes, "Wrong progress offset");
+                        confirmed = bytes;
+                        held.Add(progress);
+                    }
+                    Assert(replies.Count == 0, "Uncoalesced PROGRESS");
+                    if (bytes < window * blockSize) continue;
+                    if (bytes == window * blockSize)
+                        Assert(!sent.TryTake(out _, 120), "Sender exceeded its credit window");
+                    foreach (var progress in held) sender.Receive(2, progress);
+                    held.Clear();
+                }
+                var finish = NextFrame(sent, "FINISH");
+                Assert(TransferMessage.Read(finish).Text("sha256") == digest, "FINISH digest mismatch");
+                receiver.Receive(2, finish);
+                sender.Receive(2, NextFrame(replies, "COMMITTED"));
+                Assert(sender.Snapshot().Single().Phase == TransferPhase.COMPLETED &&
+                    receiver.Snapshot().Single().Phase == TransferPhase.COMPLETED, "Commit missing");
+                using (var published = File.OpenRead(receiver.Resolve(receiver.Snapshot().Single().Id)))
+                    Assert(published.Length == length && TransferMessage.Hash(published, length) == digest, "Published SHA-256 mismatch");
+            }
+        }
+
+        private static void CheckPeerCredit(string root)
+        {
+            using (var frames = new BlockingCollection<byte[]>())
+            using (var sender = NewTransfer(root))
+            {
+                sender.Ready(2, BluetoothHello(), frame => { frames.Add(frame.ToArray()); return 0; },
+                    () => { }, frame => { frames.Add(frame.ToArray()); return true; });
+                const int blockSize = 16384;
+                Assert(sender.Clipboard("image/png", new byte[12 * blockSize]).Accepted, "Credit test rejected");
+                var offer = TransferMessage.Read(NextFrame(frames, "OFFER"));
+                int offset = 0;
+                foreach (int window in new[] { 2, 8, 2 })
+                {
+                    sender.Receive(2, TransferMessage.Frame(offset == 0 ? "ACCEPT" : "PROGRESS", "test", TestPhone, TestPc,
+                        offer.Text("batchId"), offer.Text("transferId"), ("offset", offset), ("windowBlocks", window)));
+                    for (int i = 0; i < window; i++)
+                    {
+                        var data = NextFrame(frames, "DATA");
+                        Assert(data.Length == blockSize + 29, "Truncated credit test block");
+                        offset += blockSize;
+                    }
+                    Assert(!frames.TryTake(out _, 120), "Sender ignored the negotiated peer window");
+                }
+                sender.Receive(2, TransferMessage.Frame("PROGRESS", "test", TestPhone, TestPc,
+                    offer.Text("batchId"), offer.Text("transferId"), ("offset", offset), ("windowBlocks", 2)));
+                NextFrame(frames, "FINISH");
+            }
+        }
+
+        private static void CheckBatchCancellation(string root)
+        {
+            var sizes = new[] { 64 * 1024, 96 * 1024, 128 * 1024 };
+            var files = sizes.Select((size, index) => {
+                var file = Path.Combine(root, index + ".bin");
+                using (var output = File.Create(file)) output.SetLength(size);
+                return file;
+            }).ToArray();
+            using (var radio = new BlockingCollection<byte[]>())
+            using (var lan = new BlockingCollection<byte[]>())
+            {
+                Func<byte[], int> queue = frame => { radio.Add(frame.ToArray()); return 0; };
+                using (var host = NewTransfer(root))
+                {
+                    host.Ready(2, BluetoothHello(), queue, () => { }, frame => false);
+                    var batch = host.Files(files.Take(2).ToArray());
+                    var first = TransferMessage.Read(NextFrame(radio, "OFFER")).Text("transferId");
+                    var second = TransferMessage.Read(NextFrame(radio, "OFFER")).Text("transferId");
+                    Assert(host.Cancel(second).Accepted &&
+                        TransferMessage.Read(NextFrame(radio, "CANCEL")).Text("transferId") == second, "Missing sibling CANCEL");
+                    host.Receive(2, TransferMessage.Frame("TRANSFER_STATUS", "test", TestPhone, TestPc,
+                        batch.OperationId, second, ("status", "CANCELED")));
+                    Assert(host.Snapshot().Single(x => x.Id == second).Phase == TransferPhase.CANCELED &&
+                        host.Snapshot().Single(x => x.Id == first).Phase == TransferPhase.IN_PROGRESS &&
+                        radio.Count == 0, "Queued sibling cancellation blocked behind active item");
+                }
+                foreach (bool replay in new[] { false, true })
+                using (var host = NewTransfer(root))
+                {
+                    host.TurboBatch = path => { };
+                    host.Ready(2, BluetoothHello(), queue, () => { }, frame => false);
+                    if (replay)
+                        host.Ready(1, new WireHeader { SenderEpoch = TestPhone, ReceiverEpoch = TestPc,
+                            Capabilities = new[] { "LAN_TRANSFER" } }, frame => { lan.Add(frame.ToArray()); return 0; }, () => { });
+                    var batch = host.Files(files);
+                    var ids = host.Snapshot().Select(x => x.Id).ToArray();
+                    if (replay)
+                        Assert(TransferMessage.Read(NextFrame(lan, "OFFER")).Text("transferId") == ids[0], "Missing LAN offer");
+                    else Assert(host.WaitingForTurbo(2), "Expected turbo wait");
+                    Assert(host.Cancel(ids[1]).Accepted && radio.Count == 0 && lan.Count == 0, "Canceled unoffered item sent a frame");
+                    if (replay)
+                    {
+                        host.Disconnected(1);
+                        Assert(TransferMessage.Read(NextFrame(radio, "TRANSFER_QUERY")).Text("transferId") == ids[0],
+                            "Missing recovery query");
+                        host.Receive(2, TransferMessage.Frame("TRANSFER_STATUS", "test", TestPhone, TestPc,
+                            batch.OperationId, ids[0], ("status", "PENDING")));
+                    }
+                    else host.FallBack(2);
+
+                    var expected = replay ? new[] { 0, 1, 2 } : new[] { 0, 2 };
+                    for (int i = 0; i < expected.Length; i++)
+                    {
+                        var offer = TransferMessage.Read(NextFrame(radio, "OFFER"));
+                        Assert(offer.Text("batchId") == batch.OperationId && offer.Text("transferId") == ids[expected[i]] &&
+                            offer.Size("itemIndex") == i && offer.Size("itemCount") == expected.Length &&
+                            offer.Size("totalBytes") == sizes[expected[i]] &&
+                            offer.Size("batchTotalBytes") == expected.Sum(index => sizes[index]), "Inconsistent batch declaration");
+                    }
+                    if (replay)
+                    {
+                        host.Receive(2, TransferMessage.Frame("ACCEPT", "test", TestPhone, TestPc, batch.OperationId, ids[1], ("offset", 0)));
+                        var cancel = TransferMessage.Read(NextFrame(radio, "CANCEL"));
+                        Assert(cancel.Text("transferId") == ids[1] && cancel.Error == "CANCELED", "Replayed canceled item not retired");
+                    }
+                    Assert(radio.Count == 0 && host.Snapshot().Single(x => x.Id == ids[1]).Phase == TransferPhase.CANCELED,
+                        "Canceled sibling was revived");
+                }
+            }
+        }
+
+        private static void CheckBluetoothCancellation(string root)
+        {
+            using (var path = new DesktopLanReceiver.Path(2, 2, () => { }, null, null))
+            using (var control = new BlockingCollection<byte[]>())
+            using (var sender = NewTransfer(root))
+            {
+                sender.Ready(2, BluetoothHello(), frame => { control.Add(frame.ToArray()); return 0; }, path.Stop,
+                    (frame, token) => path.WriteBlock(frame, token));
+                var sent = sender.Clipboard("image/png", new byte[4 * 16384]);
+                var item = TransferMessage.Read(NextFrame(control, "OFFER")).Text("transferId");
+                sender.Receive(2, TransferMessage.Frame("ACCEPT", "test", TestPhone, TestPc, sent.OperationId, item, ("offset", 0)));
+                Assert(SpinWait.SpinUntil(() => path.HasPendingBlock, 3000), "No pending data block");
+                var ack = TransferMessage.Encode(new Dictionary<string, object> { ["type"] = "ACK" });
+                var notice = TransferMessage.Encode(new Dictionary<string, object> { ["type"] = "NOTIFICATION" });
+                Assert(path.Enqueue(ack) && path.Enqueue(notice), "Control enqueue failed");
+                foreach (var expected in new[] { ack, notice })
+                    Assert(path.Take(out var frame, out var result) && result == null && frame == expected,
+                        "Pending data overtook a control frame");
+                Assert(path.Take(out var block, out var written) && written != null, "Data block missing");
+                bool valid = block[4] == 2 && block.Length == TransferMessage.BlockHeaderSize + 16384;
+                written.TrySetResult(true);
+                Assert(valid && SpinWait.SpinUntil(() => path.HasPendingBlock, 3000), "Second block required an ACK");
+                Assert(sender.Cancel(item).Accepted && !path.HasPendingBlock, "Canceled data still queued");
+                NextFrame(control, "CANCEL");
+                sender.Receive(2, TransferMessage.Frame("TRANSFER_STATUS", "test", TestPhone, TestPc,
+                    sent.OperationId, item, ("status", "CANCELED")));
+                Assert(sender.Snapshot().Single().Phase == TransferPhase.CANCELED && !path.HasPendingBlock, "Cancel not final");
+                path.Stop();
+            }
+        }
+
+        private sealed class FakeDirectGroup : IDesktopDirectGroup
+        {
+            public readonly Action<string> Failed;
+            public readonly System.Threading.Tasks.TaskCompletionSource<System.Net.IPAddress> AddressResult =
+                new System.Threading.Tasks.TaskCompletionSource<System.Net.IPAddress>();
+            public int Disposals;
+            public FakeDirectGroup(Action<string> failed) { Failed = failed; }
+            public System.Threading.Tasks.Task<System.Net.IPAddress> Address => AddressResult.Task;
+            public void Dispose() { Disposals++; }
+        }
+
+        private sealed class FakeDirectPlatform : IDesktopDirectPlatform
+        {
+            public int Starts;
+            public FakeDirectGroup Current;
+            public string LastSsid;
+            public string LastPassword;
+            public string HardwareError() => null;
+            public IDesktopDirectGroup Start(string ssid, string password, Action<string> failed)
+            {
+                Starts++;
+                LastSsid = ssid;
+                LastPassword = password;
+                return Current = new FakeDirectGroup(failed);
+            }
+        }
+
+        private static void PumpDispatcher()
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.Background,
+                new Action(() => frame.Continue = false));
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+
+        private static void CheckSilentFailure(string root)
+        {
+            var file = Path.Combine(root, "micro.bin");
+            File.WriteAllBytes(file, new byte[16 * 1024]);
+            foreach (var error in new[] { "WIFI_OFF", "BUSY", "LEGACY_UNSUPPORTED" })
+            foreach (bool cancel in new[] { true, false })
+            {
+                long now = 0;
+                int radio = 0, frames = 0;
+                var platform = new FakeDirectPlatform();
+                using (var transfer = NewTransfer(root))
+                using (var direct = new DesktopDirect(System.Windows.Threading.Dispatcher.CurrentDispatcher,
+                    "bind-micro", (p, f) => { frames++; return 0; }, (c, l) => c.Dispose(), () => { }, () => now, platform))
+                {
+                    direct.Path(new LanPathUpdate { RfcommHello = BluetoothHello(), PathId = 2 });
+                    transfer.Ready(2, BluetoothHello(), _ => { radio++; return 0; }, () => { }, _ => false);
+                    using (direct.Prepare(false))
+                    {
+                        platform.Current.Failed(error);
+                        PumpDispatcher();
+                        Assert(platform.Current.Disposals == 1, "failure before lease release");
+                        if (!cancel) Assert(transfer.Files(new[] { file }).Accepted, "micro file accepted");
+                    }
+                    PumpDispatcher();
+                    Assert(frames == 0 && radio == (cancel ? 0 : 1) && platform.Current.Disposals == 1,
+                        "unpublished failure must be silent");
+                    now++;
+                    Assert(direct.TryTurbo(2) && platform.Starts == 2, "silent failure cooldown: " + error);
+                }
+            }
+        }
+
+        private static void CheckDirectStabilityAndCredentials(string root)
+        {
+            var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            var rfcommHello = new WireHeader
+            {
+                SenderEpoch = TestPhone,
+                ReceiverEpoch = TestPc,
+                Capabilities = new[] { "NOTIFICATION_ACK", "RFCOMM_SMALL_TRANSFER", DesktopDirect.Capability, "DIRECT_PREPARE_V1" }
+            };
+            var lanHello = new WireHeader { SenderEpoch = TestPhone, ReceiverEpoch = TestPc, Capabilities = new[] { "LAN_TRANSFER" } };
+
+            // 1) READY entered from speculative/WARM_BATCH must survive past 15,000 ms (busy == false) and only recycle at 300,000 ms IDLE with zero cooldown.
+            {
+                long now = 0;
+                var platform = new FakeDirectPlatform();
+                var sentTypes = new List<string>();
+                DirectLanLease activeLease = null;
+                using (var direct = new DesktopDirect(dispatcher, "bind-ready", (p, frame) => { sentTypes.Add(WireHeader.Read(frame).Type); return 0; },
+                    (client, lease) => { activeLease = lease; client.Dispose(); }, () => { }, () => now, platform,
+                    pcPinHex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                    androidPinHex: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"))
+                {
+                    direct.Path(new LanPathUpdate { RfcommHello = rfcommHello, PathId = 1 });
+                    direct.Receive(1, new Dictionary<string, object> { ["type"] = "DIRECT_REQUEST", ["requestId"] = Guid.NewGuid().ToString("D"), ["reason"] = "WARM_BATCH" });
+                    platform.Current.AddressResult.SetResult(System.Net.IPAddress.Loopback);
+                    Assert(SpinWait.SpinUntil(() => { PumpDispatcher(); return direct.Snapshot().Phase == WifiDirectPhase.JOINING; }, 3000), "WARM_BATCH offer");
+                    using (var probe = new System.Net.Sockets.TcpClient("127.0.0.1", DirectLanLease.ListenPort))
+                        Assert(SpinWait.SpinUntil(() => { PumpDispatcher(); return activeLease != null; }, 3000), "Direct accept");
+                    now = 1_000;
+                    Assert(activeLease.TryAuthenticate(), "Lease authenticate");
+                    direct.Path(new LanPathUpdate { Ready = lanHello, Direct = activeLease });
+                    Assert(direct.Snapshot().Phase == WifiDirectPhase.READY, "Direct READY");
+                    now = 20_000;
+                    direct.Tick(false, false);
+                    Assert(direct.Snapshot().Phase == WifiDirectPhase.READY && activeLease.IsReady, "READY must not be killed after 15s when idle");
+                    now = 300_999;
+                    direct.Tick(false, false);
+                    Assert(direct.Snapshot().Phase == WifiDirectPhase.READY, "READY must persist until 300,000 ms");
+                    now = 301_000;
+                    direct.Tick(false, false);
+                    Assert(direct.Snapshot().Phase == WifiDirectPhase.OFF && !activeLease.IsReady, "READY must recycle at 300,000 ms IDLE");
+                    Assert(direct.TryTurbo(1), "IDLE must impose zero cooldown");
+                }
+            }
+
+            // 2) Binding-scoped deterministic in-memory credentials, AUTH_FAILED rotation, and cross-binding isolation.
+            {
+                long now = 0;
+                const string pcPin = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+                const string phonePin = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+                var p1 = new FakeDirectPlatform();
+                var p2 = new FakeDirectPlatform();
+                var pOther = new FakeDirectPlatform();
+                using (var d1 = new DesktopDirect(dispatcher, "bind-det-1", (p, f) => 0, (c, l) => c.Dispose(), () => { }, () => now, p1, pcPin, phonePin))
+                using (var d2 = new DesktopDirect(dispatcher, "bind-det-1", (p, f) => 0, (c, l) => c.Dispose(), () => { }, () => now, p2, pcPin.ToUpperInvariant(), phonePin.ToUpperInvariant()))
+                using (var dOther = new DesktopDirect(dispatcher, "bind-det-2", (p, f) => 0, (c, l) => c.Dispose(), () => { }, () => now, pOther, pcPin, phonePin))
+                {
+                    d1.Path(new LanPathUpdate { RfcommHello = rfcommHello, PathId = 1 });
+                    d2.Path(new LanPathUpdate { RfcommHello = rfcommHello, PathId = 1 });
+                    dOther.Path(new LanPathUpdate { RfcommHello = rfcommHello, PathId = 1 });
+                    Assert(d1.Enable(true).Accepted && d2.Enable(true).Accepted && dOther.Enable(true).Accepted, "Enable deterministic direct");
+                    string ssid1 = p1.LastSsid, pass1 = p1.LastPassword;
+                    Assert(ssid1 == p2.LastSsid && pass1 == p2.LastPassword, "Same binding/pins must derive identical credentials");
+                    Assert(ssid1 != pOther.LastSsid && pass1 != pOther.LastPassword, "Different binding must derive distinct credentials");
+                    Assert(d1.Enable(false).Accepted && d1.Enable(true).Accepted, "Restart after CLOSED");
+                    Assert(p1.LastSsid == ssid1 && p1.LastPassword == pass1, "CLOSED must not rotate credentials");
+                    p1.Current.Failed("AUTH_FAILED");
+                    PumpDispatcher();
+                    Assert(d1.Snapshot().Phase == WifiDirectPhase.FAILED && d1.Snapshot().ErrorCode == UiErrorCode.SESSION_MISMATCH, "AUTH_FAILED state");
+                    now = 29_999;
+                    Assert(!d1.TryTurbo(1), "AUTH_FAILED must hold 30s cooldown");
+                    now = 30_000;
+                    Assert(d1.TryTurbo(1), "AUTH_FAILED cooldown expires at 30s");
+                    Assert(p1.LastSsid != ssid1 && p1.LastPassword != pass1, "AUTH_FAILED must rotate SSID and passphrase");
+                }
+            }
+
+            // 3) < 256 KiB Prepare(false) yields zero DIRECT_OFFER & zero cooldown; tiered cooldowns (0s / 5s / 30s) enforced.
+            {
+                var smallFile = Path.Combine(root, "micro.bin");
+                File.WriteAllBytes(smallFile, new byte[16 * 1024]);
+                var mediumFile = Path.Combine(root, "medium.bin");
+                File.WriteAllBytes(mediumFile, new byte[TurboThreshold + 4096]);
+                long now = 10_000;
+                var platform = new FakeDirectPlatform();
+                var directFrames = new List<string>();
+                using (var transfer = NewTransfer(root))
+                using (var direct = new DesktopDirect(dispatcher, "bind-micro", (p, f) => { directFrames.Add(WireHeader.Read(f).Type); return 0; },
+                    (c, l) => c.Dispose(), () => { }, () => now, platform))
+                {
+                    direct.Path(new LanPathUpdate { RfcommHello = rfcommHello, PathId = 2 });
+                    transfer.Ready(2, BluetoothHello(), _ => 0, () => { }, _ => false);
+                    transfer.LargeBatch = () => dispatcher.BeginInvoke(new Action(direct.RequestLarge));
+                    transfer.TurboBudget = direct.RemainingTurboMs;
+                    transfer.TurboBatch = path => dispatcher.BeginInvoke(new Action(() => { if (transfer.WaitingForTurbo(path) && !direct.TryTurbo(path)) transfer.FallBack(path); }));
+                    direct.FallBack = transfer.FallBack;
+
+                    using (var warm = direct.Prepare(false))
+                    {
+                        platform.Current.AddressResult.SetResult(System.Net.IPAddress.Loopback);
+                        PumpDispatcher();
+                        Assert(transfer.Files(new[] { smallFile }).Accepted, "Micro batch accepted");
+                    }
+                    PumpDispatcher();
+                    Assert(directFrames.Count == 0 && platform.Current.Disposals == 1 && direct.Snapshot().Phase == WifiDirectPhase.OFF,
+                        "Micro batch with Prepare(false) must send zero DIRECT_OFFER/DIRECT_END and close GO silently");
+
+                    // Immediately send >= 256 KiB at same timestamp to confirm zero cooldown after CLOSED.
+                    using (var warm = direct.Prepare(false))
+                    {
+                        Assert(transfer.Files(new[] { mediumFile }).Accepted, "Medium batch accepted");
+                    }
+                    PumpDispatcher();
+                    Assert(platform.Starts == 2, "Zero cooldown after silent CLOSED");
+                    platform.Current.AddressResult.SetResult(System.Net.IPAddress.Loopback);
+                    Assert(SpinWait.SpinUntil(() => { PumpDispatcher(); return directFrames.Contains("DIRECT_OFFER"); }, 3000),
+                        "Medium batch must promote GO and send DIRECT_OFFER");
+
+                    // Verify 5s transient cooldown vs 30s persistent cooldown vs 0s CLOSED/IDLE.
+                    Assert(DesktopDirect.CooldownMs("CLOSED") == 0 && DesktopDirect.CooldownMs("IDLE") == 0, "0s cooldown");
+                    foreach (string transient in new[] { "JOIN_UNAVAILABLE", "EXPIRED", "LINK_LOST", "BUSY", "WIFI_OFF", "INTERNET_CONFLICT" })
+                        Assert(DesktopDirect.CooldownMs(transient) == 5_000, "5s transient cooldown: " + transient);
+                    foreach (string persistent in new[] { "PERMISSION_REQUIRED", "NO_ADAPTER", "LEGACY_UNSUPPORTED", "AUTH_FAILED" })
+                        Assert(DesktopDirect.CooldownMs(persistent) == 30_000, "30s persistent cooldown: " + persistent);
+                    platform.Current.Failed("JOIN_UNAVAILABLE");
+                    PumpDispatcher();
+                    now += 4_999;
+                    Assert(!direct.TryTurbo(2), "Transient failure must cool down for 5s");
+                    now += 1;
+                    Assert(direct.TryTurbo(2), "Transient cooldown must expire at 5s");
+                }
+            }
+        }
+#endif
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);

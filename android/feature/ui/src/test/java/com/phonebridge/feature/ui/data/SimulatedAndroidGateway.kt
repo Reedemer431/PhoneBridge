@@ -592,7 +592,7 @@ class SimulatedAndroidGateway : AndroidPhoneBridgeGateway {
         // Plan B: exact 5,242,880-byte batch quota on BLUETOOTH_ONLY
         if (current.link.mode == LinkMode.BLUETOOTH_ONLY) {
             if (knownSum > AndroidUiProtocolConstants.BLUETOOTH_SMALL_TRANSFER_LIMIT_BYTES) {
-                val msg = "本次发送超过 5 MB，需局域网连接"
+                val msg = "本次发送超过 5 MiB，需局域网连接"
                 updateState { it.copy(lastCommandFeedback = msg) }
                 return UiCommandResult.fail(UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED, msg)
             }
@@ -611,7 +611,7 @@ class SimulatedAndroidGateway : AndroidPhoneBridgeGateway {
                     canCancel = false,
                     reason = UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED
                 )
-                val msg = "本次发送超过 5 MB，需局域网连接"
+                val msg = "本次发送超过 5 MiB，需局域网连接"
                 updateState { it.copy(transfers = listOf(failedTx) + it.transfers, lastCommandFeedback = msg) }
                 return UiCommandResult.fail(UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED, msg)
             }
@@ -636,7 +636,7 @@ class SimulatedAndroidGateway : AndroidPhoneBridgeGateway {
             )
         }
         val msg = if (isBt) {
-            "已通过蓝牙发送 ${added.size} 个文件（合计 $knownSum B，≤5 MB）。"
+            "已通过蓝牙发送 ${added.size} 个文件（合计 $knownSum B，≤5 MiB）。"
         } else {
             "已通过局域网开始发送 ${added.size} 个文件。"
         }
@@ -680,7 +680,7 @@ class SimulatedAndroidGateway : AndroidPhoneBridgeGateway {
         if (current.link.mode == LinkMode.BLUETOOTH_ONLY &&
             payloadBytes > AndroidUiProtocolConstants.BLUETOOTH_SMALL_TRANSFER_LIMIT_BYTES
         ) {
-            val msg = "本次发送超过 5 MB，需局域网连接"
+            val msg = "本次发送超过 5 MiB，需局域网连接"
             updateState { it.copy(lastCommandFeedback = msg) }
             return UiCommandResult.fail(UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED, msg)
         }
@@ -1147,7 +1147,7 @@ class SimulatedAndroidGateway : AndroidPhoneBridgeGateway {
                         reason = UiErrorCode.BLUETOOTH_SIZE_LIMIT_EXCEEDED
                     )
                 ),
-                lastCommandFeedback = "场景：仅蓝牙（方案 B · 支持通知、剪贴板与 ≤5 MB 文件，超限返回 BLUETOOTH_SIZE_LIMIT_EXCEEDED）。"
+                lastCommandFeedback = "场景：仅蓝牙（方案 B · 支持通知、剪贴板与 ≤5 MiB 文件，超限返回 BLUETOOTH_SIZE_LIMIT_EXCEEDED）。"
             )
 
             AndroidPrototypeScenario.BLUETOOTH_LEGACY_NOTIFY_ONLY -> base.copy(
@@ -1258,7 +1258,7 @@ class SimulatedAndroidGateway : AndroidPhoneBridgeGateway {
                 detail = if (localNetwork) {
                     "支持 mDNS 局域网发现、高速通知同步与不限蓝牙额度文件/剪贴板互传。"
                 } else {
-                    "局域网权限被拒时，仍可使用已授权蓝牙同步通知与 ≤5 MB 剪贴板/文件。"
+                    "局域网权限被拒时，仍可使用已授权蓝牙同步通知与 ≤5 MiB 剪贴板/文件。"
                 },
                 actionLabel = "授权局域网访问"
             ),

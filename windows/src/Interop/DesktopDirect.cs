@@ -18,6 +18,7 @@ namespace PhoneBridge.Interop
     internal sealed class DesktopDirect : IDisposable
     {
         internal const string Capability = "WIFI_DIRECT_BOOTSTRAP";
+        internal const int TurboWaitMs = 6_500;
         private readonly Dispatcher _dispatcher;
         private readonly Action _changed;
         private readonly Func<long> _clock;
@@ -25,27 +26,104 @@ namespace PhoneBridge.Interop
         private readonly Func<long, byte[], int> _queue;
         private readonly IDesktopDirectPlatform _platform;
         private readonly string _binding;
-        private long _path;
+        private readonly byte[] _credentialKey;
+        private readonly byte[] _credentialPins;
+        private int _credentialRotation;
+        private long _path, _invitationPath;
         private WireHeader _hello;
         private string _request;
         private object _attempt;
-        private bool _regularLan, _disposed, _autoSuppressed;
-        private long _deadline, _idleSince = -1;
+        private bool _regularLan, _disposed, _autoSuppressed, _turboOnly;
+        private long _deadline, _idleSince = -1, _retryAfter;
+        private long _resumeLargeUntil;
+        private bool _resumingLarge;
+        internal Action<long> FallBack { get; set; }
         private WifiDirectPhase _phase;
         private UiErrorCode _error;
         private IDesktopDirectGroup _group;
         private DirectLanLease _lease;
         private string _hardwareError;
+        private readonly HashSet<string> _warm = new HashSet<string>();
+        private Action _deferredOffer;
+        private long _started, _preparedAt = -1, _nextPhoneGroup;
+        private bool _preparing, _speculative;
+
+        // The GO can be prepared silently. Do not send credentials or start the
+        // phone's permission-capable join until a real transfer requests a route.
+        internal IDisposable Prepare(bool confirmed)
+        {
+            string id = Guid.NewGuid().ToString("D");
+            if (!Prepare(id)) return null;
+            if (confirmed)
+            {
+                _speculative = true;
+                Promote();
+            }
+            return new WarmLease(() => _dispatcher.BeginInvoke(new Action(() => Release(id))));
+        }
+
+        private sealed class WarmLease : IDisposable
+        {
+            private Action _release;
+            internal WarmLease(Action release) { _release = release; }
+            public void Dispose() => System.Threading.Interlocked.Exchange(ref _release, null)?.Invoke();
+        }
+
+        private bool Prepare(string id)
+        {
+            if (_disposed || !Supported || !Negotiated || _regularLan || _autoSuppressed ||
+                _clock() < _retryAfter || (_request != null && !_preparing) || _warm.Count >= 64) return false;
+            _warm.Add(id);
+            if (_request == null)
+            {
+                _preparing = true;
+                _ = Start(Guid.NewGuid().ToString("D"), turbo: true);
+            }
+            return true;
+        }
+
+        private void Release(string id)
+        {
+            if (_warm.Remove(id) && _warm.Count == 0 && _preparing) Finish("CLOSED", false);
+        }
+
+        private void Promote()
+        {
+            if (!_preparing) return;
+            _preparing = false;
+            _warm.Clear();
+            if (_preparedAt >= 0) _started += _clock() - _preparedAt;
+            _preparedAt = -1;
+            var offer = _deferredOffer;
+            _deferredOffer = null;
+            if (offer != null) offer();
+            else if (_phase == WifiDirectPhase.OFF) SetPhase(WifiDirectPhase.NEGOTIATING);
+        }
+
+        internal int RemainingTurboMs()
+        {
+            if (_request == null) return TurboWaitMs;
+            long elapsed = (_preparedAt < 0 ? _clock() : _preparedAt) - _started;
+            return (int)Math.Max(0, TurboWaitMs - Math.Max(0, elapsed));
+        }
 
         internal DesktopDirect(Dispatcher dispatcher, string binding, Func<long, byte[], int> queue,
-            Action<TcpClient, DirectLanLease> accept, Action changed, Func<long> clock = null, IDesktopDirectPlatform platform = null)
+            Action<TcpClient, DirectLanLease> accept, Action changed, Func<long> clock = null, IDesktopDirectPlatform platform = null,
+            string pcPinHex = null, string androidPinHex = null)
         {
             _dispatcher = dispatcher; _binding = binding; _queue = queue; _accept = accept; _changed = changed;
             _clock = clock ?? (() => (long)(Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency)));
             _platform = platform ?? new DesktopDirectPlatform();
             _hardwareError = _platform.HardwareError();
+            if (!string.IsNullOrEmpty(binding) && !string.IsNullOrEmpty(pcPinHex) && !string.IsNullOrEmpty(androidPinHex))
+            {
+                _credentialKey = System.Text.Encoding.UTF8.GetBytes(binding);
+                _credentialPins = System.Text.Encoding.UTF8.GetBytes("PhoneBridge/WifiDirect/v1\0" +
+                    pcPinHex.ToLowerInvariant() + "\0" + androidPinHex.ToLowerInvariant() + "\0");
+            }
         }
 
+        private bool PhoneGroupNegotiated => _hello?.Capabilities?.Contains("DIRECT_ANDROID_GO_5G_V1") == true;
         private bool Supported => _hardwareError == null;
         private bool Negotiated => _hello?.Capabilities?.Contains(Capability) == true;
         internal WifiDirectState Snapshot() => new WifiDirectState { Supported = Supported, Phase = _phase, ErrorCode = _error };
@@ -59,22 +137,32 @@ namespace PhoneBridge.Interop
             }
             else if (update.RfcommHello != null)
             {
-                if (_path != update.PathId) Finish("LINK_LOST", false);
+                if (_path != update.PathId) BootstrapInterrupted();
                 _path = update.PathId;
                 _hello = update.RfcommHello;
             }
             else if (update.RfcommLost)
             {
-                if (update.PathId == _path) { _hello = null; _path = 0; Finish("LINK_LOST", false); }
+                if (update.PathId != _path) return;
+                _hello = null;
+                _path = 0;
+                // From READY onwards the pinned LAN session owns its own lifetime.
+                BootstrapInterrupted();
             }
             else
             {
                 _regularLan = update.Ready != null && !update.SmallTransferPath && update.Direct == null;
-                if (_regularLan) Finish("CLOSED", true);
+                if (_regularLan) { _resumeLargeUntil = 0; Finish("CLOSED", true); }
                 else if (update.Direct != null && ReferenceEquals(update.Direct, _lease) && _lease.IsReady)
                 {
                     if (_phase != WifiDirectPhase.READY)
                     {
+                        _speculative = false;
+                        _preparing = false;
+                        _turboOnly = false;
+                        _warm.Clear();
+                        _deferredOffer = null;
+                        _preparedAt = -1;
                         _idleSince = _clock();
                         SetPhase(WifiDirectPhase.READY);
                     }
@@ -83,27 +171,82 @@ namespace PhoneBridge.Interop
             }
         }
 
+        private void BootstrapInterrupted()
+        {
+            if (_request == null || _phase == WifiDirectPhase.READY) return;
+            // An adapter waking up can reset RFCOMM on a combined radio. Retire
+            // the old invitation. Only a still-paused large batch can retry it,
+            // once, after another mutually authenticated HELLO and the cooldown.
+            if (!_preparing && !_speculative && !_turboOnly && !_resumingLarge)
+                _resumeLargeUntil = _deadline;
+            Finish("LINK_LOST", false);
+        }
+
         internal void Receive(long path, IDictionary<string, object> message)
         {
             if (_disposed || path != _path || !Negotiated) return;
             var id = (string)message["requestId"];
             if ((string)message["type"] == "DIRECT_END")
             {
-                if (id == _request) Finish((string)message["code"], false);
+                if (path == _invitationPath && id == _request)
+                {
+                    var code = (string)message["code"];
+                    // A VPN can reject an unmarked p2p socket even on the group owner.
+                    // Retire this id before one ordinary Windows GO retry, never retry a pin failure.
+                    bool retry = code == "JOIN_UNAVAILABLE" && _group is DesktopPhoneGroup &&
+                        _phase != WifiDirectPhase.READY && !_turboOnly && !_regularLan && !_autoSuppressed;
+                    Finish(code, false);
+                    if (retry && _request == null && path == _path && Negotiated)
+                    {
+                        _retryAfter = 0;
+                        _ = Start(Guid.NewGuid().ToString("D"));
+                    }
+                }
                 return;
             }
-            bool userRequest = message.TryGetValue("reason", out var reason) && (string)reason == "USER";
-            if ((_regularLan && !userRequest) || _autoSuppressed) { Send(id, "DIRECT_END", "code", "CLOSED"); return; }
+            message.TryGetValue("reason", out var reason);
+            bool userRequest = (string)message["type"] == "DIRECT_REQUEST" && (string)reason == "USER";
+            if ((string)reason == "GO_READY" || (string)reason == "GO_SKIP")
+            {
+                if (id == _request && path == _invitationPath && _group is DesktopPhoneGroup phone)
+                    phone.Prepared((string)reason == "GO_READY");
+                return;
+            }
+            if ((string)reason == "PREPARE") { Prepare(id); return; }
+            if ((string)reason == "RELEASE") { Release(id); return; }
+            // The current bound phone's explicit action is equivalent to Enable(true).
+            // A close still blocks every automatic trigger, including picker warm-up.
+            if (userRequest) _hardwareError = _platform.HardwareError();
+            else if (_autoSuppressed || _regularLan || _clock() < _retryAfter)
+            { Send(id, "DIRECT_END", "code", "CLOSED"); return; }
+            if ((string)reason == "KEEP")
+            {
+                if (id == _request) TransferStarted();
+                return;
+            }
+            if (_request == null || _preparing) _speculative = (string)reason == "WARM_BATCH";
+            else if ((string)reason != "WARM_BATCH") _speculative = false;
+            if (!_speculative) _turboOnly = false;
             if (!Supported)
             {
                 Send(id, "DIRECT_END", "code", _hardwareError);
                 SetPhase(WifiDirectPhase.FAILED, ErrorCode(_hardwareError));
                 return;
             }
-            if (_request == null) _ = Start(id);
+            if (userRequest) ResumeManual();
+            if (_request == null) _ = Start(id, _speculative);
             // A local start has no wire ID before its first offer. Reuse its GO for the request
             // already admitted by the native session instead of starting a second publisher.
-            else if (_lease == null) _request = id;
+            else if (_lease == null) { _request = id; Promote(); }
+        }
+
+        private void ResumeManual()
+        {
+            _autoSuppressed = false;
+            _nextPhoneGroup = 0;
+            _retryAfter = 0;
+            _speculative = false;
+            _turboOnly = false;
         }
 
         internal UiCommandResult Enable(bool enabled)
@@ -111,6 +254,7 @@ namespace PhoneBridge.Interop
             if (_disposed) return DesktopTransfer.Failure(UiErrorCode.DEVICE_UNBOUND);
             if (!enabled)
             {
+                _resumeLargeUntil = 0;
                 _autoSuppressed = true;
                 Finish("CLOSED", true);
                 SetPhase(WifiDirectPhase.OFF);
@@ -127,19 +271,29 @@ namespace PhoneBridge.Interop
                 if (_regularLan && !Negotiated) return UiCommandResult.Ok(Guid.NewGuid().ToString("D"), "已连接常规局域网");
                 if (_hello == null) return DesktopTransfer.Failure(UiErrorCode.LINK_UNAVAILABLE);
                 if (!Negotiated) return DesktopTransfer.Failure(UiErrorCode.UNSUPPORTED_FEATURE);
-                _autoSuppressed = false;
+                ResumeManual();
                 if (_request == null) _ = Start(Guid.NewGuid().ToString("D"));
+                else Promote();
+                if (_request == null && _phase == WifiDirectPhase.FAILED)
+                    return UiCommandResult.Fail(_error, WifiDirectState.LocalizeDirectStatus(Supported, _phase, _error));
             }
             return UiCommandResult.Ok(Guid.NewGuid().ToString("D"), enabled ? "正在建立无线直连" : "已关闭无线直连");
         }
 
         internal void Disconnect()
         {
+            _resumeLargeUntil = 0;
             Finish("CLOSED", false);
             _path = 0;
             _hello = null;
             _regularLan = false;
             SetPhase(WifiDirectPhase.OFF);
+        }
+
+        internal void TransferStarted()
+        {
+            _speculative = _turboOnly = false;
+            _idleSince = _clock();
         }
 
         internal void Tick(bool busy, bool paused)
@@ -148,38 +302,102 @@ namespace PhoneBridge.Interop
             long now = _clock();
             if (_request == null)
             {
-                if (paused) RequestLarge();
+                if (!paused || now >= _resumeLargeUntil) _resumeLargeUntil = 0;
+                if (_resumeLargeUntil > now && Negotiated && Supported && !_regularLan &&
+                    !_autoSuppressed && now >= _retryAfter)
+                    _ = Start(Guid.NewGuid().ToString("D"), resumingLarge: true);
+                else if (paused && _phase != WifiDirectPhase.FAILED) RequestLarge();
                 return;
             }
+            if (_speculative && busy) TransferStarted();
+            if (_phase != WifiDirectPhase.READY && (_speculative || _preparing) && now - _started >= 15_000) { Finish("CLOSED", !_preparing); return; }
             if (_phase == WifiDirectPhase.READY)
             {
                 if (busy) _idleSince = -1;
                 else if (_idleSince < 0) _idleSince = now;
-                else if (now - _idleSince >= 60_000) Finish("IDLE", true);
+                else if (now - _idleSince >= 300_000) Finish("IDLE", true);
             }
             else if (now >= _deadline && _lease?.IsReady != true) Finish("EXPIRED", true);
         }
 
         internal void RequestLarge()
         {
-            if (!_disposed && Supported && Negotiated && !_regularLan && !_autoSuppressed && _request == null)
-                _ = Start(Guid.NewGuid().ToString("D"));
+            _speculative = false;
+            if (_disposed || !Supported || !Negotiated || _regularLan || _autoSuppressed || _clock() < _retryAfter) return;
+            _turboOnly = false;
+            if (_request == null) _ = Start(Guid.NewGuid().ToString("D"));
+            else Promote();
         }
 
-        private async Task Start(string id)
+        internal bool TryTurbo(long path)
         {
+            _speculative = false;
+            if (_disposed || path != _path || !Negotiated || _regularLan || _autoSuppressed || _clock() < _retryAfter)
+                return false;
+            if (_request == null)
+            {
+                _hardwareError = _platform.HardwareError();
+                if (!Supported) return false;
+                _ = Start(Guid.NewGuid().ToString("D"), turbo: true);
+            }
+            else Promote();
+            return _request != null;
+        }
+
+        private async Task Start(string id, bool turbo = false, bool resumingLarge = false)
+        {
+            _resumeLargeUntil = 0;
+            _resumingLarge = resumingLarge;
             var attempt = new object();
             _attempt = attempt;
+            _invitationPath = _path;
             _request = id;
+            _turboOnly = turbo;
+            _started = _clock();
             _deadline = _clock() + 120_000;
-            SetPhase(WifiDirectPhase.NEGOTIATING);
+            if (_preparing && _platform is DesktopDirectPlatform && PhoneGroupNegotiated)
+            {
+                // A picker alone must neither turn on a radio nor send credentials. Promote
+                // with the actual request id after the batch size has been verified.
+                _preparedAt = _started;
+                _deferredOffer = () => _ = Start(_request, _turboOnly);
+                return;
+            }
+            if (!_preparing) SetPhase(WifiDirectPhase.NEGOTIATING);
             var random = new byte[30];
             try
             {
-                using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(random);
+                if (_platform is DesktopDirectPlatform)
+                {
+                    bool enabled = await DesktopDirectPlatform.EnsureWifiEnabledAsync(
+                        () => ReferenceEquals(_attempt, attempt), () => !_preparing);
+                    if (!ReferenceEquals(_attempt, attempt)) return;
+                    if (!enabled) { Finish("WIFI_OFF", true); return; }
+                }
+                FillCredentialBytes(random);
                 string ssid = "DIRECT-PB-" + BitConverter.ToString(random, 24, 6).Replace("-", "").ToLowerInvariant();
                 string password = Convert.ToBase64String(random, 0, 24).Replace('+', '-').Replace('/', '_');
                 Array.Clear(random, 0, random.Length);
+                if (_platform is DesktopDirectPlatform && !_preparing && PhoneGroupNegotiated && _clock() >= _nextPhoneGroup)
+                {
+                    var adapter = DesktopPhoneGroup.IdleStation();
+                    if (adapter != null)
+                    {
+                        // Distinct role SSID even when DHCP fails and the same invitation falls back.
+                        string hosted = ssid.Substring(0, ssid.Length - 1) +
+                            (Convert.ToInt32(ssid.Substring(ssid.Length - 1), 16) ^ 8).ToString("x");
+                        var phone = new DesktopPhoneGroup(adapter, hosted, password);
+                        _group = phone;
+                        if (Send(_request, "DIRECT_GO", "ssid", hosted, "passphrase", password, "ttlSeconds", 120) != 0)
+                        { Finish("LINK_LOST", false); return; }
+                        var local = await phone.Address;
+                        if (!ReferenceEquals(_attempt, attempt)) return;
+                        if (local != null) { Offer(attempt, local, hosted, password); return; }
+                        phone.Dispose();
+                        _group = null;
+                        _nextPhoneGroup = _clock() + 900_000;
+                    }
+                }
                 var group = _platform.Start(ssid, password, code => _dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (ReferenceEquals(_attempt, attempt)) Finish(code, true);
@@ -188,7 +406,10 @@ namespace PhoneBridge.Interop
                 var address = await group.Address.ConfigureAwait(false);
                 await _dispatcher.InvokeAsync(() => Offer(attempt, address, ssid, password));
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+                await _dispatcher.InvokeAsync(() => { if (ReferenceEquals(_attempt, attempt)) Finish("JOIN_UNAVAILABLE", true); });
+            }
             catch (Exception e) when (DesktopBluetooth.IsUnavailable(e) || e is SocketException || e is NetworkInformationException)
             {
                 await _dispatcher.InvokeAsync(() => {
@@ -204,7 +425,21 @@ namespace PhoneBridge.Interop
             if (!ReferenceEquals(_attempt, attempt)) return;
             if (address == null) { Finish("LEGACY_UNSUPPORTED", true); return; }
             if (_clock() >= _deadline) { Finish("EXPIRED", true); return; }
-            var lease = new DirectLanLease(address, _clock);
+            if (_preparing)
+            {
+                _preparedAt = _clock();
+                _deferredOffer = () => Offer(attempt, address, ssid, password);
+                return;
+            }
+            // A deferred promotion runs after Start has returned. Bind here so both
+            // publication paths finish the same attempt on the dispatcher.
+            DirectLanLease lease;
+            try { lease = new DirectLanLease(address, _clock); }
+            catch (SocketException error)
+            {
+                Finish(error.SocketErrorCode == SocketError.AddressAlreadyInUse ? "BUSY" : "JOIN_UNAVAILABLE", true);
+                return;
+            }
             _lease = lease;
             _deadline = _clock() + 120_000;
             lease.Arm(_deadline);
@@ -229,6 +464,8 @@ namespace PhoneBridge.Interop
             if (!Negotiated) return -12;
             var message = new Dictionary<string, object> { ["v"] = 1, ["type"] = type, ["bindingId"] = _binding,
                 ["requestId"] = id, ["senderEpoch"] = _hello.ReceiverEpoch, ["receiverEpoch"] = _hello.SenderEpoch };
+            if (_turboOnly && PhoneGroupNegotiated && (type == "DIRECT_OFFER" || type == "DIRECT_GO"))
+                message["turbo"] = true;
             for (int i = 0; i < fields.Length; i += 2) message[(string)fields[i]] = fields[i + 1];
             var frame = TransferMessage.Encode(message, 8192);
             try { return _queue(_path, frame); }
@@ -239,19 +476,85 @@ namespace PhoneBridge.Interop
         {
             string id = _request;
             if (id == null) return;
+            _speculative = false;
+            bool unpublished = _preparing;
+            _warm.Clear();
+            _deferredOffer = null;
+            _preparedAt = -1;
+            _preparing = false;
             _request = null;
             _attempt = null;
-            if (notify) Send(id, "DIRECT_END", "code", code);
+            bool quiet = _turboOnly;
+            _turboOnly = false;
+            if (!unpublished)
+            {
+                if (code == "JOIN_DECLINED") _autoSuppressed = true;
+                if (code == "AUTH_FAILED") _credentialRotation = unchecked(_credentialRotation + 1);
+                long cooldown = CooldownMs(code);
+                if (cooldown > 0) _retryAfter = _clock() + cooldown;
+                FallBack?.Invoke(_path);
+                if (notify && _path == _invitationPath) Send(id, "DIRECT_END", "code", code);
+            }
             var lease = _lease; _lease = null;
             lease?.Dispose();
             var group = _group; _group = null;
+            if (group is DesktopPhoneGroup && _phase != WifiDirectPhase.READY && code != "CLOSED" &&
+                code != "IDLE" && code != "LINK_LOST")
+                _nextPhoneGroup = _clock() + 900_000;
             group?.Dispose();
             _idleSince = -1;
-            if (code == "CLOSED" || code == "IDLE") SetPhase(WifiDirectPhase.OFF);
-            else
+            if (quiet || code == "CLOSED" || code == "IDLE") SetPhase(WifiDirectPhase.OFF);
+            else SetPhase(WifiDirectPhase.FAILED, ErrorCode(code));
+        }
+
+        private void FillCredentialBytes(byte[] output)
+        {
+            if (_credentialKey == null || _credentialPins == null)
             {
-                _autoSuppressed = true;
-                SetPhase(WifiDirectPhase.FAILED, ErrorCode(code));
+                using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(output);
+                return;
+            }
+            byte[] rotation = System.Text.Encoding.UTF8.GetBytes(_credentialRotation.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            byte[] message = new byte[_credentialPins.Length + rotation.Length];
+            byte[] digest = null;
+            try
+            {
+                Buffer.BlockCopy(_credentialPins, 0, message, 0, _credentialPins.Length);
+                Buffer.BlockCopy(rotation, 0, message, _credentialPins.Length, rotation.Length);
+                using (var hmac = new HMACSHA256(_credentialKey))
+                {
+                    digest = hmac.ComputeHash(message);
+                    Buffer.BlockCopy(digest, 0, output, 0, output.Length);
+                }
+            }
+            finally
+            {
+                Array.Clear(rotation, 0, rotation.Length);
+                Array.Clear(message, 0, message.Length);
+                if (digest != null) Array.Clear(digest, 0, digest.Length);
+            }
+        }
+
+        internal static long CooldownMs(string code)
+        {
+            switch (code)
+            {
+                case "CLOSED":
+                case "IDLE":
+                    return 0;
+                case "JOIN_UNAVAILABLE":
+                case "EXPIRED":
+                case "LINK_LOST":
+                case "BUSY":
+                case "WIFI_OFF":
+                case "INTERNET_CONFLICT":
+                    return 5_000;
+                case "PERMISSION_REQUIRED":
+                case "NO_ADAPTER":
+                case "LEGACY_UNSUPPORTED":
+                case "AUTH_FAILED":
+                default:
+                    return 30_000;
             }
         }
 
@@ -266,6 +569,12 @@ namespace PhoneBridge.Interop
             code == "LINK_LOST" ? UiErrorCode.LINK_UNAVAILABLE :
             code == "AUTH_FAILED" ? UiErrorCode.SESSION_MISMATCH : UiErrorCode.PERMISSION_REQUIRED;
 
-        public void Dispose() { _disposed = true; Finish("CLOSED", false); }
+        public void Dispose()
+        {
+            _disposed = true;
+            Finish("CLOSED", false);
+            if (_credentialKey != null) Array.Clear(_credentialKey, 0, _credentialKey.Length);
+            if (_credentialPins != null) Array.Clear(_credentialPins, 0, _credentialPins.Length);
+        }
     }
 }

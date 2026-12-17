@@ -10,6 +10,7 @@ namespace PhoneBridge.Desktop.Services
 {
     internal interface IExplorerArchiveGateway
     {
+        IDisposable PrepareSend(bool confirmed);
         // On acceptance the transfer owns the archive until completion, including pauses.
         UiCommandResult SendArchive(ExplorerArchive archive);
     }
@@ -26,12 +27,13 @@ namespace PhoneBridge.Desktop.Services
         }
 
         // Null means a single regular file: send its original bytes, name and metadata.
-        internal static ExplorerArchive Prepare(string[] paths, CancellationToken token)
+        internal static ExplorerArchive Prepare(string[] paths, CancellationToken token, Action packing = null)
         {
             token.ThrowIfCancellationRequested();
             if (paths.Length == 1 && (File.GetAttributes(paths[0]) & FileAttributes.Directory) == 0)
                 return null;
 
+            packing?.Invoke();
             string name = paths.Length == 1 ? new DirectoryInfo(paths[0]).Name :
                 "PhoneBridge-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
             if (name.Length > 52) name = name.Substring(0, Char.IsHighSurrogate(name[51]) ? 51 : 52);

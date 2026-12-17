@@ -165,6 +165,17 @@
         "displayName": {"type": "string","minLength": 1},
         "isClipboard": {"type": "boolean"},
         "direction": {"enum": ["INBOUND","OUTBOUND"]},
+        "batch": {
+          "type": "object", "additionalProperties": false,
+          "required": ["count", "completed", "bytes"],
+          "properties": {
+            "count": {"type":"integer", "minimum":2, "maximum":64},
+            "completed": {"type":"integer", "minimum":0, "maximum":64},
+            "bytes": {"type":"integer", "minimum":0, "maximum":9223372036854775807},
+            "total": {"type":"integer", "minimum":0, "maximum":9223372036854775807},
+            "elapsedMs": {"type":"integer", "minimum":0, "maximum":9223372036854775807}
+          }
+        },
         "bytesTransferred": {"type": "integer","minimum": 0,"maximum": 18446744073709551615},
         "totalBytes": {"type": ["integer","null"],"minimum": 0,"maximum": 18446744073709551615},
         "phase": {

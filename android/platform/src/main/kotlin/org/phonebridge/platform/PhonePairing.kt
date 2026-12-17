@@ -80,9 +80,12 @@ internal class PhoneBindingStore(context: Context) {
 internal class LocalNetworks(context: Context) {
     private val manager = context.getSystemService(ConnectivityManager::class.java)
     private val isolated = java.util.concurrent.ConcurrentHashMap<Network, String>()
+    private val isolatedInterfaces = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     fun reserveDirect(network: Network, interfaceName: String) { isolated[network] = interfaceName }
     fun releaseDirect(network: Network) { isolated.remove(network) }
+    fun reserveDirectInterface(interfaceName: String) { isolatedInterfaces.add(interfaceName) }
+    fun releaseDirectInterface(interfaceName: String) { isolatedInterfaces.remove(interfaceName) }
 
     @Suppress("DEPRECATION")
     fun path(endpoint: InetSocketAddress): LanSocketPath {
@@ -112,12 +115,14 @@ internal class LocalNetworks(context: Context) {
     @Suppress("DEPRECATION")
     private fun connectedNetworks(): List<Network> = manager.allNetworks.filter { candidate ->
         val caps = manager.getNetworkCapabilities(candidate)
-        candidate !in isolated.keys && caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+        val interfaceName = manager.getLinkProperties(candidate)?.interfaceName
+        candidate !in isolated.keys && (interfaceName == null || interfaceName !in isolatedInterfaces) &&
+            caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
     }
 
     private fun downstream() = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-        .filter { it.isUp && it.name !in isolated.values }
+        .filter { it.isUp && it.name !in isolated.values && (it.name == null || it.name !in isolatedInterfaces) }
         .flatMap { nic -> nic.interfaceAddresses.mapNotNull { link ->
             LanDownstream.create(nic.name, link.address, link.networkPrefixLength.toInt())
         } }

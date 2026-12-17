@@ -87,6 +87,37 @@ fn message(kind: &str, id: &str, sender: &Value, receiver: &Value) -> Value {
 }
 
 #[test]
+fn picker_leases_do_not_consume_the_invitation_slot() {
+    let link = Link::Rfcomm;
+    let mut phone = direct(Role::Android);
+    let mut pc = direct(Role::Windows);
+    let (_, ack) = handshake(&mut phone, &mut pc, link);
+    for (id, reason) in [
+        (FIRST, "PREPARE"),
+        (SECOND, "WARM_BATCH"),
+        (FIRST, "RELEASE"),
+        (SECOND, "KEEP"),
+    ] {
+        let mut frame = message(
+            "DIRECT_REQUEST",
+            id,
+            &ack["senderEpoch"],
+            &ack["receiverEpoch"],
+        );
+        frame["reason"] = json!(reason);
+        let sent = phone.queue_direct_frame(&packet(&frame)).unwrap().unwrap();
+        assert!(pc.receive(link, &sent.bytes).unwrap().direct);
+    }
+    let offer = message(
+        "DIRECT_OFFER",
+        SECOND,
+        &ack["receiverEpoch"],
+        &ack["senderEpoch"],
+    );
+    assert!(pc.queue_direct_frame(&packet(&offer)).unwrap().is_some());
+}
+
+#[test]
 fn control_applies_direction_binding_and_path_scoped_arbitration() {
     let link = Link::Rfcomm;
     let mut phone = direct(Role::Android);
@@ -221,4 +252,61 @@ fn rfcomm_heartbeat_stays_on_its_active_schedule_with_lan_ready() {
     }
     assert_eq!(phone.heartbeat(75_000).err(), Some(Error::Offline));
     assert_eq!(phone.route(), Some(Link::Lan));
+}
+
+#[test]
+fn android_go_requires_intersection_and_a_matching_ready_before_handoff() {
+    let link = Link::Rfcomm;
+    for enabled in [false, true] {
+        let mut phone = direct(Role::Android);
+        let mut pc = direct(Role::Windows);
+        let mut hello = payload(&phone.on_authenticated(link).unwrap().unwrap().bytes);
+        pc.on_authenticated(link).unwrap();
+        let cap = json!("DIRECT_ANDROID_GO_5G_V1");
+        if !enabled {
+            hello["capabilities"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|c| c != &cap);
+        }
+        let ack = pc.receive(link, &packet(&hello)).unwrap().outgoing.unwrap();
+        phone.receive(link, &ack.bytes).unwrap();
+        let ack = payload(&ack.bytes);
+        assert_eq!(
+            ack["capabilities"].as_array().unwrap().contains(&cap),
+            enabled
+        );
+        let (android, windows) = (&ack["senderEpoch"], &ack["receiverEpoch"]);
+        let offer = message("DIRECT_OFFER", FIRST, windows, android);
+        let mut go = offer.clone();
+        go["type"] = json!("DIRECT_GO");
+        assert!(DirectFrame::decode(&packet(&go)).is_err());
+        go.as_object_mut().unwrap().remove("candidates");
+        let mut response = message("DIRECT_REQUEST", FIRST, android, windows);
+        response["reason"] = json!("GO_READY");
+        assert!(phone.queue_direct_frame(&packet(&response)).is_err());
+        if !enabled {
+            assert_eq!(
+                pc.queue_direct_frame(&packet(&go)).err(),
+                Some(Error::UnsupportedFeature)
+            );
+            continue;
+        }
+        go["turbo"] = json!(false);
+        assert!(DirectFrame::decode(&packet(&go)).is_err());
+        go["turbo"] = json!(true);
+        let sent = pc.queue_direct_frame(&packet(&go)).unwrap().unwrap();
+        assert!(phone.receive(link, &sent.bytes).unwrap().direct);
+        assert!(!phone.receive(link, &sent.bytes).unwrap().direct);
+        let reply = phone
+            .queue_direct_frame(&packet(&response))
+            .unwrap()
+            .unwrap();
+        assert!(pc.receive(link, &reply.bytes).unwrap().direct);
+        let sent = pc.queue_direct_frame(&packet(&offer)).unwrap().unwrap();
+        assert!(phone.receive(link, &sent.bytes).unwrap().direct);
+        assert!(!pc.receive(link, &reply.bytes).unwrap().direct);
+        response["reason"] = json!("GO_SKIP");
+        assert!(phone.queue_direct_frame(&packet(&response)).is_err());
+    }
 }
