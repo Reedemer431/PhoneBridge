@@ -1,6 +1,15 @@
 package org.phonebridge.m0
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import com.phonebridge.feature.ui.ui.ShareOpenMode
+import com.phonebridge.feature.ui.ui.ShareWindow
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -13,11 +22,51 @@ import org.phonebridge.platform.PhoneTransfers
 import android.widget.Toast
 
 /**
- * Transparent, zero-UI entry for system ShareSheet / Direct Share / Atom Island "More" /
+ * Transparent entry for system ShareSheet / Direct Share / Atom Island "More" /
  * ACTION_PROCESS_TEXT ("发送到电脑") and overlay drop URI permission handoff.
- * Retain the transparent owner only through preflight and a necessary Wi-Fi panel.
+ * Retain the submission across rotation without retaining the activity.
  */
-class SendToComputerActivity : Activity() {
+class ShareSubmission : ViewModel() {
+    val batch = MutableStateFlow<String?>(null)
+    var mode = ShareOpenMode.BACKGROUND_ONLY
+}
+
+class SendToComputerActivity : ComponentActivity() {
+    private val submission by viewModels<ShareSubmission>()
+    private val settings by lazy { ShareSettings(this) }
+
+    private fun expand() {
+        startActivity(transferIntent().apply {
+            clipData = intent.clipData
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
+        finishQuietly()
+    }
+
+    private fun observeShare() {
+        lifecycleScope.launch {
+            submission.batch.collect { id ->
+                if (id == null || isFinishing || isDestroyed) return@collect
+                if (id.isEmpty()) finishQuietly()
+                else if (submission.mode == ShareOpenMode.OPEN_APP) expand()
+                else {
+                    val gateway = AndroidLiveGateway.get(this@SendToComputerActivity)
+                    window.setLayout(-1, -1)
+                    setContent {
+                        ShareWindow(gateway.subscribeDirectV1().collectAsState().value, id, settings.actions(),
+                            ::expand, ::finishQuietly, { key, paused -> gateway.pauseTransfer(key, paused) },
+                            { gateway.cancelTransfer(it) })
+                    }
+                }
+            }
+        }
+    }
+
+    private fun panelEnded() {
+        panel = null
+        if (submission.mode == ShareOpenMode.BACKGROUND_ONLY) finishQuietly()
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private val prompt by lazy { AndroidLiveGateway.get(this).directWifiPrompt }
     private var panel: String? = null
@@ -32,7 +81,7 @@ class SendToComputerActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (!isFinishing) prompt.resumed(this, ::openPanel)
+        if (!isFinishing && submission.mode != ShareOpenMode.OPEN_APP) prompt.resumed(this, ::openPanel)
     }
 
     override fun onPause() {
@@ -61,7 +110,7 @@ class SendToComputerActivity : Activity() {
             if (runCatching { startActivityForResult(Intent(action), WIFI_REQUEST) }.isSuccess) return
         }
         prompt.panelClosed(id)
-        finishQuietly()
+        panelEnded()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -74,7 +123,7 @@ class SendToComputerActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == WIFI_REQUEST) {
             panel?.let(prompt::panelClosed)
-            finishQuietly()
+            panelEnded()
         }
     }
 
@@ -83,7 +132,8 @@ class SendToComputerActivity : Activity() {
         overrideNoTransition()
         if (savedInstanceState != null) {
             panel = savedInstanceState.getString("wifiPanel")
-            if (panel == null) finishQuietly()
+            if (submission.mode != ShareOpenMode.BACKGROUND_ONLY) observeShare()
+            else if (panel == null) finishQuietly()
             return // Never submit the same share twice on recreation.
         }
         val incoming = intent
@@ -95,6 +145,8 @@ class SendToComputerActivity : Activity() {
         if (gateway.hasBinding()) {
             runCatching { startForegroundService(Intent(this, PhoneBridgeLinkService::class.java)) }
         }
+        submission.mode = shareMode(incoming.action, settings.mode)
+        if (submission.mode != ShareOpenMode.BACKGROUND_ONLY) observeShare()
         when (incoming.action) {
             ACTION_OVERLAY_DROP -> handleOverlayDrop(gateway, incoming)
             Intent.ACTION_PROCESS_TEXT -> handleProcessText(gateway, incoming)
@@ -186,26 +238,17 @@ class SendToComputerActivity : Activity() {
             finishQuietly()
             return
         }
-        if (inputs.first.isEmpty()) {
-            gateway.captureAndSubmitShareAsync(
-                origin = origin,
-                uris = emptyList(),
-                text = inputs.second,
-                shortcut = shortcut,
-                grant = ShareGrant {},
-                fromDrop = false,
-                onCaptureFinished = ::captured,
-            )
-            return
-        }
+        val state = submission
+        val background = state.mode == ShareOpenMode.BACKGROUND_ONLY
         gateway.captureAndSubmitShareAsync(
             origin = origin,
             uris = inputs.first,
             text = inputs.second,
             shortcut = shortcut,
             grant = ShareGrant {},
-            fromDrop = false,
-            onCaptureFinished = ::captured,
+            onSubmitted = if (background) null else ({ id -> state.batch.value = id }),
+            onCaptureFinished = if (background) ::captured else null,
+            onRejected = if (background) null else ({ state.batch.value = "" }),
         )
     }
 

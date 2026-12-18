@@ -104,7 +104,9 @@ namespace PhoneBridge.Interop
                 for (int i = 0; i < 500; i++)
                 {
                     token.ThrowIfCancellationRequested();
-                    var addresses = Addresses().Where(address => !previous.Contains(address)).Distinct().ToArray();
+                    // The virtual interface can be UP before IPv4 address validation
+                    // finishes. Binding that tentative address tears down the new GO.
+                    var addresses = Addresses(preferredOnly: true).Where(address => !previous.Contains(address)).Distinct().ToArray();
                     if (_publisher.Status == WiFiDirectAdvertisementPublisherStatus.Started && addresses.Length == 1) return addresses[0];
                     await Task.Delay(40, token).ConfigureAwait(false);
                 }
@@ -135,10 +137,11 @@ namespace PhoneBridge.Interop
                 catch (Exception e) when (DesktopBluetooth.IsUnavailable(e)) { }
             }
 
-            private static IEnumerable<IPAddress> Addresses() => NetworkInterface.GetAllNetworkInterfaces()
+            private static IEnumerable<IPAddress> Addresses(bool preferredOnly = false) => NetworkInterface.GetAllNetworkInterfaces()
                 .Where(nic => IsDirectInterface(nic) && nic.OperationalStatus == OperationalStatus.Up)
                 .SelectMany(nic => nic.GetIPProperties().UnicastAddresses)
                 .Where(item => item.Address.AddressFamily == AddressFamily.InterNetwork && item.IPv4Mask != null &&
+                    (!preferredOnly || item.DuplicateAddressDetectionState == DuplicateAddressDetectionState.Preferred) &&
                     !IPAddress.IsLoopback(item.Address) && !item.Address.Equals(IPAddress.Any) && !item.Address.Equals(IPAddress.Broadcast))
                 .Select(item => item.Address);
         }

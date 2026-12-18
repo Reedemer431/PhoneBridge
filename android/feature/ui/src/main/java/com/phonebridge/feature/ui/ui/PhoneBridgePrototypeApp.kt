@@ -63,6 +63,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhoneBridgePrototypeApp(
+    navigation: Int = 0,
     controller: PhoneBridgeUiController,
     onOpenSystemPermission: (permissionKey: String) -> Unit = {},
     onPickFilesRequested: () -> Unit,
@@ -101,8 +102,8 @@ fun PhoneBridgePrototypeApp(
             return@PhoneBridgeTheme
         }
 
-        var panel by androidx.compose.runtime.saveable.rememberSaveable(uiState.selectedTab) { mutableStateOf<Panel?>(null) }
-        var direct by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var panel by androidx.compose.runtime.saveable.rememberSaveable(uiState.selectedTab, navigation) { mutableStateOf<Panel?>(null) }
+        var direct by androidx.compose.runtime.saveable.rememberSaveable(navigation) { mutableStateOf(false) }
         var renaming by androidx.compose.runtime.saveable.rememberSaveable(binding.bindingId, uiState.selectedTab) {
             mutableStateOf(false)
         }

@@ -18,6 +18,35 @@ import java.io.InputStream
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+// Duplicated descriptors share the kernel cursor. Use pread so concurrent
+// retries have independent positions after the temporary URI grant expires.
+private class PositionalReader(
+    private val descriptor: ParcelFileDescriptor,
+    private val start: Long,
+    private val length: Long?,
+) : InputStream() {
+    private var position = 0L
+
+    override fun read(): Int {
+        val one = ByteArray(1)
+        return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 255
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, count: Int): Int {
+        if (count == 0) return 0
+        val size = minOf(count.toLong(), (length ?: Long.MAX_VALUE) - position).toInt()
+        if (size <= 0) return -1
+        val n = try {
+            Os.pread(descriptor.fileDescriptor, buffer, offset, size, start + position)
+        } catch (error: android.system.ErrnoException) { throw java.io.IOException(error) }
+        if (n <= 0) return -1
+        position += n
+        return n
+    }
+
+    override fun close() = descriptor.close()
+}
+
 internal class PhoneTransferSource(
     val name: String,
     val mime: String,
@@ -70,23 +99,33 @@ internal class PhoneTransferSource(
                 val seekable = runCatching {
                     Os.lseek(handle.fileDescriptor, 0, OsConstants.SEEK_CUR)
                 }.isSuccess
+                val original = if (seekable) Os.fstat(handle.fileDescriptor) else null
                 return PhoneTransferSource(TransferWire.safeName(marker.name), mime, length, seekable, false, {
                     try {
-                        val descriptor = synchronized(handle) {
-                            val first = initial
-                            initial = null
-                            first
-                        } ?: run {
-                            if (marker != documentMarker(resolver, uri)) throw TransferFailure("SOURCE_CHANGED")
-                            resolver.openAssetFileDescriptor(uri, "r") ?: throw TransferFailure("SOURCE_RESELECT_REQUIRED")
-                        }
-                        try {
-                            if (length != null && descriptor.length >= 0 && descriptor.length != length)
-                                throw TransferFailure("SOURCE_CHANGED")
-                            descriptor.createInputStream()
-                        } catch (error: Exception) {
-                            descriptor.close()
-                            throw error
+                        if (original != null) {
+                            synchronized(handle) {
+                                val now = Os.fstat(handle.fileDescriptor)
+                                if (now.st_size != original.st_size || now.st_mtime != original.st_mtime)
+                                    throw TransferFailure("SOURCE_CHANGED")
+                                PositionalReader(ParcelFileDescriptor.dup(handle.fileDescriptor), handle.startOffset, length)
+                            }
+                        } else {
+                            val descriptor = synchronized(handle) {
+                                val first = initial
+                                initial = null
+                                first
+                            } ?: run {
+                                if (marker != documentMarker(resolver, uri)) throw TransferFailure("SOURCE_CHANGED")
+                                resolver.openAssetFileDescriptor(uri, "r") ?: throw TransferFailure("SOURCE_RESELECT_REQUIRED")
+                            }
+                            try {
+                                if (length != null && descriptor.length >= 0 && descriptor.length != length)
+                                    throw TransferFailure("SOURCE_CHANGED")
+                                descriptor.createInputStream()
+                            } catch (error: Exception) {
+                                descriptor.close()
+                                throw error
+                            }
                         }
                     } catch (_: SecurityException) { throw TransferFailure("SOURCE_RESELECT_REQUIRED") }
                     catch (_: java.io.FileNotFoundException) { throw TransferFailure("SOURCE_RESELECT_REQUIRED") }

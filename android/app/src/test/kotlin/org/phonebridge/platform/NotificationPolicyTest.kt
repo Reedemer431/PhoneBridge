@@ -8,6 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotificationPolicyTest {
+    @Test fun ownForegroundQueueNeverReachesFilters() {
+        val app = "org.phonebridge.app"
+        assertFalse(shouldCaptureNotificationPackage(app, app, null) { error("must reject before reading content") })
+    }
+
     private val now = 100_000L
     private val original = NotificationSample("key", "org.example.sms", "短信", "联系人", "验证码 ００２７１８", now, now)
 

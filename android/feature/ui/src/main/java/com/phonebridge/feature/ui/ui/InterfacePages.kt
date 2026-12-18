@@ -127,6 +127,19 @@ internal fun Hub(currentVersion: String, state: AndroidDerivedUiState, controlle
                     Line("蓝牙连接", "优先同步通知，也可在没有高速连接时传输文件与剪贴板") {
                         Switch(preferences.bluetoothBackup, { controller.setBluetoothBackup(it) }, colors = phoneBridgeSwitchColors())
                     }
+                    LocalSharePreference.current?.let { pref ->
+                        var choosing by remember { mutableStateOf(false) }
+                        Rule()
+                        Line("系统分享后打开方式", "${pref.current.title} · ${pref.current.note}", click = { choosing = true })
+                        if (choosing) ActionSheet({ choosing = false }) {
+                            ShareOpenMode.entries.forEach { mode ->
+                                Line(mode.title, mode.note, click = {
+                                    pref.select(mode)
+                                    choosing = false
+                                }) { if (pref.current == mode) Text("已选") }
+                            }
+                        }
+                    }
                     LocalDropCapsule.current?.let { capsule ->
                         Rule()
                         Line(

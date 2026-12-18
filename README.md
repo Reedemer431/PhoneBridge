@@ -6,7 +6,7 @@
 
 **纯本地 · 零云端 · 1 对 1 私密协同 —— 连接你的 Android 与 Windows 11**
 
-[![Release](https://img.shields.io/badge/Release-v2.3.3-1f6feb?style=flat-square)](https://github.com/Reedemer431/PhoneBridge/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.3.4-1f6feb?style=flat-square)](https://github.com/Reedemer431/PhoneBridge/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011%20x64%20%7C%20Android%2010%2B-2ea043?style=flat-square)](#快速下载与上手)
 [![Core](https://img.shields.io/badge/Core-Rust%20%2B%20WPF%20%2B%20Compose-dea584?style=flat-square)](#分层架构与智能选路)
 [![Security](https://img.shields.io/badge/Security-mTLS%201%3A1%20%C2%B7%20Zero%20Cloud-8957e5?style=flat-square)](#隐私与安全设计)
@@ -42,8 +42,8 @@
 
 | 平台 | 最新正式包（点击直下） | 系统要求与说明 | SHA-256 校验值 |
 | --- | --- | --- | --- |
-| **Windows 11 x64** | [**`PhoneBridge-2.3.2.1-win-x64.zip`**](https://github.com/Reedemer431/PhoneBridge/releases/download/v2.3.3/PhoneBridge-2.3.2.1-win-x64.zip) | Windows 11 x64 便携版（v2.3.2.1 · 静态链接运行时，解压双击 `PhoneBridge.Desktop.exe` 即用） | `926BCBA45D7AAA43DFD53DE21AF20A56C82BA8FA73B93548AF67EA3A4DDE9066` |
-| **Android 10+** | [**`PhoneBridge-2.3.3-android.apk`**](https://github.com/Reedemer431/PhoneBridge/releases/download/v2.3.3/PhoneBridge-2.3.3-android.apk) | Android 10–16+（v2.3.3 / `versionCode 38` · `minSdk 29` / 16 KB 页对齐 / 包名 `org.phonebridge.app`） | `CFB6AEE38978DB801D034B682100E28F7DDEF2D15A4C3258036B4880BBE14923` |
+| **Windows 11 x64** | [**`PhoneBridge-2.3.2.2-win-x64.zip`**](https://github.com/Reedemer431/PhoneBridge/releases/download/v2.3.4/PhoneBridge-2.3.2.2-win-x64.zip) | Windows 11 x64 便携版（v2.3.2.2 · 静态链接运行时，解压双击 `PhoneBridge.Desktop.exe` 即用） | `F5DE86936A10325C3C0603BD555DDF68128BDB3F82220D3C54B6EE87B4884767` |
+| **Android 10+** | [**`PhoneBridge-2.3.4-android.apk`**](https://github.com/Reedemer431/PhoneBridge/releases/download/v2.3.4/PhoneBridge-2.3.4-android.apk) | Android 10–16+（v2.3.4 / `versionCode 39` · `minSdk 29` / 16 KB 页对齐 / 包名 `org.phonebridge.app`） | `111FB971579AF63E171B397141C4EA58B83BF77FA379DD88E2BEEF86049A9E29` |
 
 ### 三步完成首次配对
 
@@ -74,11 +74,11 @@
 </p>
 
 - **三层高速优先选路与 `256 KiB` 自动涡轮唤醒**：只要同路由 LAN 或已就绪 Wi-Fi Direct 在线，所有文件与剪贴板均优先走高速通道（通知与验证码仍走常驻蓝牙）。仅蓝牙在线时，`< 256 KiB` 微小批次零等待直走蓝牙；`256 KiB–5 MiB` 中等批次支持发送意图静默预热（`DIRECT_PREPARE_V1`）并自动唤醒 Wi-Fi Direct 涡轮，若直连不可用或超时（6,500 ms）则自动无缝回退蓝牙继续送达；`> 5 MiB`（5,242,880 B）超限批次严格仅走 LAN 或直连，**绝不拆批降级塞入蓝牙**。
-- **5 GHz 非持久组主与双缓冲高速传输（`DIRECT_ANDROID_GO_5G_V1`）**：电脑有线联网且无线网卡空闲时，可协商由 Android 端创建一次性 5 GHz 非持久 P2P 热点供电脑临时配置接入（不满足条件或失败自动回退 Windows 组主）；双端高速套接字申请 4 MiB 收发缓冲并采用双 256 KiB 交替预读/计算 SHA-256 流水线，配合 `Network.bindSocket` 隔离保持手机 **5G 蜂窝与 VPN 照常在线**，直连就绪后由独立控制流保活 300 秒且不受同代蓝牙短暂抖动影响。
+- **5 GHz 非持久组主与双缓冲高速传输（`DIRECT_ANDROID_GO_5G_V1`）**：电脑有线联网且无线网卡空闲时，可协商由 Android 端创建一次性 5 GHz 非持久 P2P 热点供电脑临时配置接入（不满足条件或失败自动回退 Windows 组主）；电脑端建组严格等待 Preferred IPv4，发送大文件遇直连暂不可用或掉线且蓝牙已认证时在 5 秒冷却后自动单次重试并按原批次断点续传；双端高速套接字申请 4 MiB 收发缓冲并采用双 256 KiB 交替预读/计算 SHA-256 流水线，配合 `Network.bindSocket` 隔离保持手机 **5G 蜂窝与 VPN 照常在线**，直连就绪后由独立控制流保活 300 秒且不受同代蓝牙短暂抖动影响。
 - **同向快慢双通道并发、批内 mTLS 复用与蓝牙滑动窗口流水线**：高速链路协商 `LAN_PRIORITY_V1` 后支持同方向「一快（剪贴板 / ≤ 5 MiB）+ 一常规（大文件）」并发传输，传大文件时剪贴板与小图秒发不阻塞；多文件批量发送通过 `LAN_BATCH_STREAM_V1` 在同批内复用 mTLS 数据连接并逐文件独立授权与校验；蓝牙链路协商 `RFCOMM_PIPELINE_V1` 后升级为 16 KiB × 8 滑动窗口流水线，并在 A2DP 播音时自动动态缩窗至 2 块护航听感。
 - **系统级快捷投递入口**：
   - **Windows 端**：资源管理器右键菜单「发送到手机」（单文件直发，多文件与文件夹后台自动打包 ZIP 发送）+ 全局剪贴板热键（如 `Ctrl+Shift+V` / 自定义功能键）。
-  - **Android 端**：系统分享面板第一排 **Direct Share 置顶零界面直发**（不打断当前前台 App）、任意应用长按文本**划词菜单「发送到电脑」**、以及可选的**「顶部灵动投递胶囊」**（跨应用长按拖出图片/文件/文字滑至屏幕顶部松手即发）。
+  - **Android 端**：系统分享面板与置顶 **Direct Share** 默认在当前应用上方弹出**三主题传输小窗**（支持暂停/继续/取消、展开全屏或点窗外转后台，并可在设置或小窗底部切换为直达传输页或仅后台静默发），同步支持**通知栏实时进度与队列快捷控制**；同时提供任意应用长按文本**划词菜单「发送到电脑」**与可选**「顶部灵动投递胶囊」**（跨应用长按拖出图片/文件/文字滑至屏幕顶部松手即发）。
 - **断点续传、批量进度与手动更新检查**：支持发送端主动暂停（`LAN_PAUSE_V1` 零载荷保活）与跨链路检查点续传；双端支持自定义文件接收目录、批量项数/字节/耗时展示与记录一键打开；双端设置页内置**纯手动只读检查 GitHub 更新**（零后台轮询，遇限流仅回退读取最新发布页跳转地址，更新说明页内浏览并由浏览器打开下载）。
 
 ### 3. 电脑实时接收手机音频 & 独立音量隔离
