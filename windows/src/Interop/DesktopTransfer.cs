@@ -94,7 +94,13 @@ namespace PhoneBridge.Interop
         { lock (_gate) return _items.Any(item => !item.Terminal && item.Link?.Direct == true); }
 
         internal bool HasPaused()
-        { lock (_gate) return _items.Any(item => item.Phase == TransferPhase.PAUSED_BLUETOOTH_ONLY); }
+        {
+            // Keep the recovery window while both radios are down. The coordinator
+            // still needs a freshly negotiated RFCOMM path before it can invite.
+            lock (_gate) return HighSpeed == null && _items.Any(item => !item.CancelRequested &&
+                !item.UserPaused && !item.Terminal && !item.Publishing && !SmallEligible(item) &&
+                (item.Phase == TransferPhase.PAUSED_BLUETOOTH_ONLY || item.Phase == TransferPhase.PAUSED_DISCONNECTED));
+        }
 
         internal UiCommandResult CanSend()
         {

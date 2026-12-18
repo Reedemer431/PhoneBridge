@@ -37,6 +37,7 @@ internal static class WindowsM3Lifecycle
             CheckPolicyAndTriggers();
             CheckPhoneManualReopen();
             CheckInterruptedBootstrap();
+            CheckPendingRecovery(Path.Combine(args[0], "recovery"));
             CheckAuthenticationAndClock();
             CheckCredentialsAndCooldowns(Path.Combine(args[0], "direct-stability"));
             CheckListenerFailure(Path.Combine(args[0], "direct-stability"));
@@ -126,6 +127,91 @@ internal static class WindowsM3Lifecycle
             f.Direct.Tick(false, true);
             Require(f.Platform.Starts == 2, "no retry loop after repeated radio loss");
         }
+    }
+
+    private static void CheckPendingRecovery(string folder)
+    {
+        foreach (var code in new[] { "JOIN_UNAVAILABLE", "LINK_LOST", "BUSY", "JOIN_DECLINED",
+            "AUTH_FAILED", "PERMISSION_REQUIRED", "WIFI_OFF", "EXPIRED", "CLOSED", "NO_ADAPTER" })
+        using (var f = new Coordinator())
+        {
+            f.Path(DirectHello);
+            f.Direct.RequestLarge();
+            var group = f.Platform.Current;
+            group.AddressResult.SetResult(IPAddress.Loopback);
+            Await(() => f.State.Phase == WifiDirectPhase.JOINING, "initial large invitation");
+            var old = f.OfferId;
+            void End(string reason) => f.Direct.Receive(1, new Dictionary<string, object> {
+                ["type"] = "DIRECT_END", ["requestId"] = old, ["code"] = reason });
+            End(code);
+            f.Direct.Tick(true, false); // Socket worker hasn't detached the old route yet.
+            f.Now = 4999;
+            f.Direct.Tick(false, true);
+            Require(f.Platform.Starts == 1, code + " respects cooldown or stop");
+            f.Now++;
+            f.Direct.Tick(false, true);
+            bool retry = code == "JOIN_UNAVAILABLE" || code == "LINK_LOST" || code == "BUSY";
+            Require(f.Platform.Starts == (retry ? 2 : 1), code + " pending large recovery");
+            if (retry)
+            {
+                f.Platform.Current.AddressResult.SetResult(IPAddress.Loopback);
+                Await(() => f.State.Phase == WifiDirectPhase.JOINING, "replacement invitation");
+                Require(f.OfferId != old && group.Disposals == 1, "new id and old group released");
+                End("CLOSED");
+                Require(f.State.Phase == WifiDirectPhase.JOINING, "late end cannot close replacement");
+                f.Platform.Current.Failed("LINK_LOST");
+                Await(() => f.State.Phase == WifiDirectPhase.FAILED, "second interruption");
+            }
+            f.Now = 35000;
+            f.Direct.Tick(false, true);
+            Require(f.Platform.Starts == (retry ? 2 : 1), code + " no repeated invitation");
+        }
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, "large.bin");
+        using (var stream = File.Create(file)) stream.SetLength(5242881);
+        foreach (string scenario in new[] { "cancel", "lan", "close", "new-send", "both-lost" })
+        using (var f = new Coordinator())
+        using (var t = new DesktopTransfer("fixture", 42735, () => folder, (_, __) => UiErrorCode.NONE,
+            () => { }, (_, __) => { }, _ => { }))
+        {
+            int radio = 0, lan = 0;
+            f.Path(DirectHello);
+            t.Ready(1, DirectHello, _ => { radio++; return 0; }, () => { }, _ => false);
+            t.LargeBatch = f.Direct.RequestLarge;
+            if (scenario == "new-send") f.Direct.Enable(true);
+            else Require(t.Files(new[] { file }).Accepted && t.HasPaused(), "waiting for high speed");
+            f.Platform.Current.Failed("JOIN_UNAVAILABLE");
+            Await(() => f.State.Phase == WifiDirectPhase.FAILED, "transient failure");
+            f.Now = 1000;
+            if (scenario == "cancel") Require(t.Cancel(t.Snapshot().Single().Id).Accepted && !t.HasPaused(), "canceled");
+            if (scenario == "close") f.Direct.Enable(false);
+            if (scenario == "new-send")
+            {
+                f.Direct.Tick(false, false);
+                Require(t.Files(new[] { file }).Accepted && t.HasPaused(), "new demand inside cooldown");
+            }
+            if (scenario == "lan")
+            {
+                t.Ready(3, Lan, _ => { lan++; return 0; }, () => { });
+                f.Direct.Path(new LanPathUpdate { Ready = Lan, PathId = 3 });
+                Require(!t.HasPaused() && lan == 1, "LAN takes over");
+            }
+            if (scenario == "both-lost")
+            {
+                t.Disconnected(1);
+                f.Direct.Path(new LanPathUpdate { RfcommLost = true, PathId = 1 });
+                f.Now = 5500;
+                f.Direct.Tick(false, t.HasPaused());
+                Require(f.Platform.Starts == 1, "cannot invite before fresh HELLO");
+                f.Direct.Path(new LanPathUpdate { RfcommHello = DirectHello, PathId = 2 });
+                t.Ready(2, DirectHello, _ => { radio++; return 0; }, () => { }, _ => false);
+            }
+            f.Now = 6000;
+            f.Direct.Tick(false, t.HasPaused());
+            Require(radio == 0 && f.Platform.Starts == (scenario == "new-send" || scenario == "both-lost" ? 2 : 1),
+                "large recovery gating " + scenario);
+        }
+        Console.WriteLine("Pending large recovery: transient only, 5000 ms, fresh id, no retry loop, canceled/closed/LAN excluded.");
     }
 
     private static void CheckDualPathTransferSelection(string folder)
@@ -443,7 +529,7 @@ internal static class WindowsM3Lifecycle
         internal readonly Platform Platform = new Platform();
         internal readonly DesktopDirect Direct;
         internal readonly List<string> Messages = new List<string>();
-        internal string EndId, EndCode;
+        internal string EndId, EndCode, OfferId;
         internal WifiDirectState State => Direct.Snapshot();
 
         internal Coordinator(string binding = "fixture", string pcPinHex = null, string androidPinHex = null)
@@ -452,6 +538,7 @@ internal static class WindowsM3Lifecycle
             {
                 var type = WireHeader.Read(frame).Type;
                 Messages.Add(type);
+                if (type == "DIRECT_OFFER") OfferId = TransferMessage.Read(frame).Text("requestId");
                 if (type == "DIRECT_END")
                 {
                     var end = TransferMessage.Read(frame);

@@ -392,8 +392,9 @@ internal static class WindowsM3DirectTransfer
                 dispatcher.BeginInvoke(new Action(() => direct?.Receive(path, fields)));
             });
         DirectLanLease lease = null;
+        long now = 0;
         dispatcher.Invoke(() => direct = new DesktopDirect(dispatcher, binding, receiver.QueueDirect, (socket, active) =>
-        { Interlocked.CompareExchange(ref lease, active, null); receiver.Run(socket, server, pin, active); }, () => { }, platform: platform));
+        { Interlocked.CompareExchange(ref lease, active, null); receiver.Run(socket, server, pin, active); }, () => { }, () => now, platform));
         var ordinary = Accept(lan, socket => receiver.Run(socket, server, pin));
         var radio = Accept(rfcomm, socket => receiver.RunSmallTransfer(socket, server, pin));
         try
@@ -503,6 +504,63 @@ internal static class WindowsM3DirectTransfer
                     high.Send("COMMITTED", outgoingBatch, outgoingId, ("sizeBytes", Size), ("sha256", digest));
                     Wait(() => transfers.Snapshot().Any(it => it.Id == outgoingId && it.Phase == TransferPhase.COMPLETED), "outbound receipt updates UI");
                     Console.WriteLine("Windows controlled direct: incompatible HELLO and wrong pin never READY; selected-interface-only listener; both ways bytes={0}; same batch/item prefixBytes={1}, COMMITTED once, sha256={2}.", Size, Prefix, digest);
+
+                    // Drop the PC-to-phone path after the original invitation has expired.
+                    // Only the ordinary coordinator tick may start the replacement.
+                    dispatcher.Invoke(() => { now = 180000; });
+                    Require(transfers.Files(new[] { source }).Accepted, "second outbound batch");
+                    var interrupted = high.Expect("OFFER");
+                    var batch2 = interrupted.Text("batchId");
+                    var id2 = interrupted.Text("transferId");
+                    high.Send("ACCEPT", batch2, id2, ("offset", 0));
+                    var grant = high.Expect("DATA_GRANT");
+                    var received = new byte[Size];
+                    int offset = 0;
+                    void ReadUntil(Stream stream, int end)
+                    {
+                        var buffer = new byte[TransferMessage.BlockSize];
+                        var header = new byte[29];
+                        var uuid = TransferMessage.UuidBytes(id2);
+                        while (offset < end)
+                        {
+                            int count = TransferMessage.ReadBlock(stream, header, uuid, offset, buffer);
+                            Require(count > 0 && offset + count <= end, "correct resumed block boundary");
+                            Buffer.BlockCopy(buffer, 0, received, offset, count);
+                            offset += count;
+                        }
+                    }
+                    using (var data = high.Data(grant, batch2, id2))
+                    {
+                        ReadUntil(data, Prefix);
+                        high.Send("PROGRESS", batch2, id2, ("offset", Prefix));
+                        Wait(() => transfers.Snapshot().Any(it => it.Id == id2 && it.BytesTransferred == Prefix), "prefix acknowledged");
+                        high.Dispose();
+                    }
+                    Wait(() => transfers.HasPaused() && dispatcher.Invoke(() => direct.Snapshot().Phase == WifiDirectPhase.FAILED),
+                        "direct loss pauses original PC batch");
+                    Require(blue.Expect("DIRECT_END").Text("code") == "LINK_LOST", "retire original invitation");
+                    dispatcher.Invoke(() => { now += 4999; direct.Tick(transfers.HasDirectWork(), transfers.HasPaused()); });
+                    Require(platform.Starts == 1, "no premature or Bluetooth transfer");
+                    dispatcher.Invoke(() => { now++; direct.Tick(transfers.HasDirectWork(), transfers.HasPaused()); });
+                    Require(platform.Starts == 2, "automatic reconnect without user command");
+                    platform.Current.AddressResult.SetResult(address);
+                    Require(blue.Expect("DIRECT_OFFER").Text("requestId") != offer.Text("requestId"), "fresh invitation");
+                    using (var next = new Peer(address, DirectLanLease.ListenPort, client, server.Fingerprint,
+                        binding, epoch, false, Lan.Capabilities.Concat(new[] { "LAN_PRIORITY_V1" }).ToArray()))
+                    {
+                        var query = next.Expect("TRANSFER_QUERY");
+                        Require(query.Text("batchId") == batch2 && query.Text("transferId") == id2, "same outbound checkpoint");
+                        next.Send("TRANSFER_STATUS", batch2, id2, ("status", "PENDING"));
+                        Require(next.Expect("OFFER").Text("transferId") == id2, "resume original item");
+                        next.Send("ACCEPT", batch2, id2, ("offset", Prefix), ("prefixSha256", Hash(received, Prefix)));
+                        var renewed = next.Expect("DATA_GRANT");
+                        Require(renewed.Text("token") != grant.Text("token"), "replacement data authorization");
+                        using (var data = next.Data(renewed, batch2, id2)) ReadUntil(data, Size);
+                        Require(next.Expect("FINISH").Text("sha256") == digest && received.SequenceEqual(bytes), "resumed bytes");
+                        next.Send("COMMITTED", batch2, id2, ("sizeBytes", Size), ("sha256", digest));
+                        Wait(() => transfers.Snapshot().Any(it => it.Id == id2 && it.Phase == TransferPhase.COMPLETED), "resumed commit");
+                        Console.WriteLine("PC outbound auto-reconnect: 5000ms, fresh TLS and grant, original IDs, prefix={0}, bytes={1} verified.", Prefix, Size);
+                    }
                 }
             }
         }

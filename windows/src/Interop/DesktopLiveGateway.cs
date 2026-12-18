@@ -406,8 +406,11 @@ namespace PhoneBridge.Interop
                         pcPinHex: PairFrame.Hex(_identity.Fingerprint), androidPinHex: binding.AndroidPin);
                     _direct = direct;
                     _transfers.Preferences = _preferences;
-                    _transfers.LargeBatch = () => PostTransfer(generation, direct.RequestLarge);
                     var transfers = _transfers;
+                    transfers.LargeBatch = () => PostTransfer(generation, () =>
+                    {
+                        if (!_manuallyDisconnected && transfers.HasPaused()) direct.RequestLarge();
+                    });
                     direct.FallBack = transfers.FallBack;
                     transfers.DirectUsed = () => PostTransfer(generation, direct.TransferStarted);
                     transfers.TurboBudget = () => _dispatcher.CheckAccess() ? direct.RemainingTurboMs() :

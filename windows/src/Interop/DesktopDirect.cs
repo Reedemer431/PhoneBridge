@@ -19,6 +19,7 @@ namespace PhoneBridge.Interop
     {
         internal const string Capability = "WIFI_DIRECT_BOOTSTRAP";
         internal const int TurboWaitMs = 6_500;
+        private const int InvitationMs = 120_000;
         private readonly Dispatcher _dispatcher;
         private readonly Action _changed;
         private readonly Func<long> _clock;
@@ -36,7 +37,7 @@ namespace PhoneBridge.Interop
         private bool _regularLan, _disposed, _autoSuppressed, _turboOnly;
         private long _deadline, _idleSince = -1, _retryAfter;
         private long _resumeLargeUntil;
-        private bool _resumingLarge;
+        private bool _resumingLarge, _peerClosed;
         internal Action<long> FallBack { get; set; }
         private WifiDirectPhase _phase;
         private UiErrorCode _error;
@@ -152,7 +153,7 @@ namespace PhoneBridge.Interop
             else
             {
                 _regularLan = update.Ready != null && !update.SmallTransferPath && update.Direct == null;
-                if (_regularLan) { _resumeLargeUntil = 0; Finish("CLOSED", true); }
+                if (_regularLan) { _resumeLargeUntil = 0; _peerClosed = false; Finish("CLOSED", true); }
                 else if (update.Direct != null && ReferenceEquals(update.Direct, _lease) && _lease.IsReady)
                 {
                     if (_phase != WifiDirectPhase.READY)
@@ -163,6 +164,7 @@ namespace PhoneBridge.Interop
                         _warm.Clear();
                         _deferredOffer = null;
                         _preparedAt = -1;
+                        if (_group is DesktopPhoneGroup) _nextPhoneGroup = 0;
                         _idleSince = _clock();
                         SetPhase(WifiDirectPhase.READY);
                     }
@@ -174,11 +176,6 @@ namespace PhoneBridge.Interop
         private void BootstrapInterrupted()
         {
             if (_request == null || _phase == WifiDirectPhase.READY) return;
-            // An adapter waking up can reset RFCOMM on a combined radio. Retire
-            // the old invitation. Only a still-paused large batch can retry it,
-            // once, after another mutually authenticated HELLO and the cooldown.
-            if (!_preparing && !_speculative && !_turboOnly && !_resumingLarge)
-                _resumeLargeUntil = _deadline;
             Finish("LINK_LOST", false);
         }
 
@@ -191,9 +188,10 @@ namespace PhoneBridge.Interop
                 if (path == _invitationPath && id == _request)
                 {
                     var code = (string)message["code"];
+                    _peerClosed = code == "CLOSED";
                     // A VPN can reject an unmarked p2p socket even on the group owner.
                     // Retire this id before one ordinary Windows GO retry, never retry a pin failure.
-                    bool retry = code == "JOIN_UNAVAILABLE" && _group is DesktopPhoneGroup &&
+                    bool retry = code == "JOIN_UNAVAILABLE" && !_resumingLarge && _group is DesktopPhoneGroup &&
                         _phase != WifiDirectPhase.READY && !_turboOnly && !_regularLan && !_autoSuppressed;
                     Finish(code, false);
                     if (retry && _request == null && path == _path && Negotiated)
@@ -302,17 +300,22 @@ namespace PhoneBridge.Interop
             long now = _clock();
             if (_request == null)
             {
-                if (!paused || now >= _resumeLargeUntil) _resumeLargeUntil = 0;
-                if (_resumeLargeUntil > now && Negotiated && Supported && !_regularLan &&
+                // DIRECT_END can beat the socket worker that moves the item
+                // from in-flight to paused. Keep the window, not the old route.
+                if ((!busy && !paused) || now >= _resumeLargeUntil) _resumeLargeUntil = 0;
+                if (paused && _resumeLargeUntil > now && Negotiated && Supported && !_regularLan &&
                     !_autoSuppressed && now >= _retryAfter)
                     _ = Start(Guid.NewGuid().ToString("D"), resumingLarge: true);
-                else if (paused && _phase != WifiDirectPhase.FAILED) RequestLarge();
+                else if (paused && !_peerClosed && _phase != WifiDirectPhase.FAILED) RequestLarge();
                 return;
             }
             if (_speculative && busy) TransferStarted();
             if (_phase != WifiDirectPhase.READY && (_speculative || _preparing) && now - _started >= 15_000) { Finish("CLOSED", !_preparing); return; }
             if (_phase == WifiDirectPhase.READY)
             {
+                // Once the recovered work drains, a later batch on the warm link
+                // has its own recovery budget. A flapping active batch does not.
+                if (!busy && !paused) _resumingLarge = false;
                 if (busy) _idleSince = -1;
                 else if (_idleSince < 0) _idleSince = now;
                 else if (now - _idleSince >= 300_000) Finish("IDLE", true);
@@ -323,7 +326,15 @@ namespace PhoneBridge.Interop
         internal void RequestLarge()
         {
             _speculative = false;
-            if (_disposed || !Supported || !Negotiated || _regularLan || _autoSuppressed || _clock() < _retryAfter) return;
+            if (_disposed || !Supported || !Negotiated || _regularLan || _autoSuppressed) return;
+            if (_clock() < _retryAfter)
+            {
+                // A new send during a transient cooldown must not lose its only trigger.
+                if (_phase == WifiDirectPhase.FAILED && (_error == UiErrorCode.LINK_UNAVAILABLE ||
+                    _error == UiErrorCode.DIRECT_JOIN_UNAVAILABLE || _error == UiErrorCode.DIRECT_BUSY))
+                    _resumeLargeUntil = _clock() + InvitationMs;
+                return;
+            }
             _turboOnly = false;
             if (_request == null) _ = Start(Guid.NewGuid().ToString("D"));
             else Promote();
@@ -346,15 +357,19 @@ namespace PhoneBridge.Interop
 
         private async Task Start(string id, bool turbo = false, bool resumingLarge = false)
         {
+            // If Windows hosting also failed, the normal 15-minute role backoff
+            // would repeat that same failed route. Recheck an idle station once.
+            bool retryPhoneGroup = resumingLarge && _error == UiErrorCode.DIRECT_JOIN_UNAVAILABLE;
             _resumeLargeUntil = 0;
             _resumingLarge = resumingLarge;
+            _peerClosed = false;
             var attempt = new object();
             _attempt = attempt;
             _invitationPath = _path;
             _request = id;
             _turboOnly = turbo;
             _started = _clock();
-            _deadline = _clock() + 120_000;
+            _deadline = _clock() + InvitationMs;
             if (_preparing && _platform is DesktopDirectPlatform && PhoneGroupNegotiated)
             {
                 // A picker alone must neither turn on a radio nor send credentials. Promote
@@ -378,7 +393,8 @@ namespace PhoneBridge.Interop
                 string ssid = "DIRECT-PB-" + BitConverter.ToString(random, 24, 6).Replace("-", "").ToLowerInvariant();
                 string password = Convert.ToBase64String(random, 0, 24).Replace('+', '-').Replace('/', '_');
                 Array.Clear(random, 0, random.Length);
-                if (_platform is DesktopDirectPlatform && !_preparing && PhoneGroupNegotiated && _clock() >= _nextPhoneGroup)
+                if (_platform is DesktopDirectPlatform && !_preparing && PhoneGroupNegotiated &&
+                    (retryPhoneGroup || _clock() >= _nextPhoneGroup))
                 {
                     var adapter = DesktopPhoneGroup.IdleStation();
                     if (adapter != null)
@@ -441,7 +457,7 @@ namespace PhoneBridge.Interop
                 return;
             }
             _lease = lease;
-            _deadline = _clock() + 120_000;
+            _deadline = _clock() + InvitationMs;
             lease.Arm(_deadline);
             var endpoint = new Dictionary<string, object> { ["ip"] = address.ToString(), ["port"] = lease.Port };
             if (Send(_request, "DIRECT_OFFER", "ssid", ssid, "passphrase", password,
@@ -476,6 +492,12 @@ namespace PhoneBridge.Interop
         {
             string id = _request;
             if (id == null) return;
+            // Both the peer's DIRECT_END and local path loss can arrive first.
+            // Only the owner of this invitation arms recovery. READY can outlive
+            // the invitation TTL, so give a dropped active route a fresh window.
+            if (!_preparing && !_speculative && !_turboOnly && !_resumingLarge &&
+                (code == "LINK_LOST" || code == "JOIN_UNAVAILABLE" || code == "BUSY"))
+                _resumeLargeUntil = _phase == WifiDirectPhase.READY ? _clock() + InvitationMs : _deadline;
             _speculative = false;
             bool unpublished = _preparing;
             _warm.Clear();

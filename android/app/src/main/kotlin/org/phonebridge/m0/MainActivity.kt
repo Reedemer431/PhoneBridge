@@ -4,6 +4,8 @@ import android.Manifest
 import androidx.compose.runtime.CompositionLocalProvider
 import com.phonebridge.feature.ui.ui.DropCapsuleActions
 import com.phonebridge.feature.ui.ui.LocalDropCapsule
+import com.phonebridge.feature.ui.ui.LocalSharePreference
+import com.phonebridge.feature.ui.ui.requestedTab
 import com.phonebridge.feature.ui.ui.LocalReceiveLocation
 import com.phonebridge.feature.ui.ui.ReceiveLocationActions
 import org.phonebridge.platform.ReceiveLocation
@@ -69,6 +71,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private lateinit var liveGateway: AndroidLiveGateway
+    private val sharing by lazy { ShareSettings(this) }
+    private var navigation by mutableStateOf(0)
+
+    private fun navigate(intent: Intent) {
+        val target = requestedTab(intent.getStringExtra(EXTRA_OPEN_TAB), setupStep != null)
+        intent.removeExtra(EXTRA_OPEN_TAB)
+        if (target != null) {
+            navigation++
+            controller.selectTab(target)
+        }
+    }
+
     private lateinit var controller: PhoneBridgeUiController
     private var warmPicker: java.io.Closeable? = null
     private var filePickerBinding: String? = null
@@ -145,9 +159,10 @@ class MainActivity : ComponentActivity() {
         val savedTab = savedInstanceState?.getString(SELECTED_TAB)
         AndroidNavTab.entries.firstOrNull { it.name == savedTab }?.let(controller::selectTab)
         restoreSetup(intent)
+        navigate(intent)
         setContent {
             var bootEnabled by remember { mutableStateOf(BootReceiver.isEnabled(this)) }
-            var showGuide by rememberSaveable { mutableStateOf(false) }
+            var showGuide by rememberSaveable(navigation) { mutableStateOf(false) }
             if (showGuide) {
                 BackHandler { showGuide = false }
                 UserGuide { showGuide = false }
@@ -169,8 +184,9 @@ class MainActivity : ComponentActivity() {
                 overlayGranted = overlayPermissionGranted,
                 onToggle = ::toggleDropCapsule,
             )
-            CompositionLocalProvider(LocalReceiveLocation provides storage, LocalDropCapsule provides dropCapsule) {
+            CompositionLocalProvider(LocalReceiveLocation provides storage, LocalDropCapsule provides dropCapsule, LocalSharePreference provides sharing.actions()) {
                 PhoneBridgePrototypeApp(
+                    navigation = navigation,
                     currentVersion = androidx.compose.runtime.remember {
                         packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
                     },
@@ -297,6 +313,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         restoreSetup(intent)
+        navigate(intent)
     }
 
     private fun restoreSetup(intent: Intent) {
@@ -369,6 +386,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        sharing.reload()
         if (::liveGateway.isInitialized) {
             val granted = Settings.canDrawOverlays(this)
             overlayPermissionGranted = granted

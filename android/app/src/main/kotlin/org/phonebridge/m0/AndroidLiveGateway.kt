@@ -818,11 +818,13 @@ internal class AndroidLiveGateway(
         shortcut: String?,
         grant: ShareGrant,
         fromDrop: Boolean = false,
+        onRejected: (() -> Unit)? = null,
+        onSubmitted: ((String) -> Unit)? = null,
         onCaptureFinished: ((Boolean) -> Unit)? = null,
     ) {
         if (!shareMatches(origin, boundTargetBindingId(), shortcut)) {
             grant.close()
-            onCaptureFinished?.invoke(false)
+            onRejected?.invoke() ?: onCaptureFinished?.invoke(false)
             showToast(if (origin.isEmpty()) "请先绑定电脑" else "电脑已更换，请重新分享")
             return
         }
@@ -853,7 +855,8 @@ internal class AndroidLiveGateway(
                     val result = sendShare(origin, sources, preparationLease, onCaptureFinished)
                     leaseTransferred = true
                     submitted = result.accepted
-                    showToast(if (submitted) "已加入发送队列" else result.userMessage)
+                    if (submitted && onSubmitted != null) onSubmitted(result.operationId)
+                    else showToast(if (submitted) "已加入发送队列" else result.userMessage)
                 } catch (error: Exception) {
                     if (error is kotlinx.coroutines.CancellationException) throw error
                     val hint = when {
@@ -868,7 +871,7 @@ internal class AndroidLiveGateway(
                     mainHandler.removeCallbacks(preparing)
                     if (!submitted) {
                         sources.forEach { runCatching { it.close() } }
-                        onCaptureFinished?.invoke(false)
+                        onRejected?.invoke() ?: onCaptureFinished?.invoke(false)
                     }
                     if (!leaseTransferred) runCatching { preparationLease?.close() }
                     grant.close()
